@@ -212,6 +212,72 @@ export function drawCannon(ctx: Ink, x: number, feet: number, side: Side, angle:
   ctx.restore()
 }
 
+const wreckArt = [
+  '     XX      XX      ', '    XMSX    XLMX     ', '  XXXSSXXEEXMSXXX    ',
+  ' XMSMMSSMSSMSSSSXX   ', 'XXSSSSMSMMMMSSSSSSX  ', ' XskkskkkskkkskkkX   ',
+  '  XXMMXXMMXXMMXXX    ', '    XXXXXXXXXXX      ',
+]
+
+export function drawWreck(ctx: Ink, x: number, feet: number, side: Side) {
+  ctx.save()
+  ctx.translate(Math.round(x), Math.round(feet))
+  ctx.scale(side === 0 ? 1 : -1, 1)
+  stamp(ctx, wreckArt, { X: outline, S: '#393440', M: '#68616a', L: TEAM[side].dark, E: '#f6a25c', k: '#494450', s: '#79717b' }, -10, -wreckArt.length)
+  ctx.restore()
+}
+
+const explosionPlumes = [
+  { dx: -17, rise: 5, radius: 9 }, { dx: 14, rise: 10, radius: 11 },
+  { dx: 4, rise: 22, radius: 10 }, { dx: -7, rise: 16, radius: 13 },
+  { dx: 1, rise: 4, radius: 14 },
+]
+
+function pixelPuff(ctx: Ink, color: string, cx: number, cy: number, radius: number) {
+  const r = Math.round(radius)
+  if (r < 1) return
+  const x = Math.round(cx)
+  const y = Math.round(cy)
+  const edge = Math.round(r * 0.48)
+  const corner = Math.round(r * 0.76)
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.rect(x - edge, y - r, 2 * edge + 1, 2 * r + 1)
+  ctx.rect(x - r, y - edge, 2 * r + 1, 2 * edge + 1)
+  ctx.rect(x - corner, y - corner, 2 * corner + 1, 2 * corner + 1)
+  ctx.fill()
+}
+
+export function drawTankExplosion(ctx: Ink, x: number, y: number, progress: number) {
+  const spread = 1 - (1 - progress) ** 3
+  const swell = Math.min(1, 0.35 + 4 * progress) * (1 - 0.45 * progress)
+  const heat = Math.max(0, 1 - progress / 0.64)
+  ctx.save()
+  ctx.globalAlpha = Math.min(1, (1 - progress) * 3)
+  for (const plume of explosionPlumes) {
+    const cx = x + plume.dx * spread
+    const cy = y - plume.rise * spread - 15 * progress
+    const r = plume.radius * swell
+    pixelPuff(ctx, '#864651', cx, cy, r)
+    pixelPuff(ctx, '#db6349', cx, cy + 1, r * Math.min(1.05, heat * 2))
+    pixelPuff(ctx, '#ffad53', cx - 1, cy, r * Math.min(0.86, heat * 1.4))
+  }
+  pixelPuff(ctx, '#fff1b5', x, y - 6 * spread, 15 * Math.max(0, 1 - progress / 0.32))
+  ctx.restore()
+}
+
+export function drawSmokePuff(ctx: Ink, x: number, y: number, progress: number, index: number, wind: number) {
+  const curl = Math.sin(index * 2.4 + progress * 4)
+  const cx = x + progress * (4 * wind * progress + 6 * curl)
+  const cy = y - (36 + index % 3 * 4) * progress
+  const r = 2 + 8 * progress
+  ctx.save()
+  ctx.globalAlpha = 0.88 * Math.min(1, progress * 12, (1 - progress) * 3)
+  pixelPuff(ctx, '#514b58', cx, cy, r)
+  pixelPuff(ctx, '#797381', cx - r * 0.2, cy - r * 0.2, r * 0.8)
+  pixelPuff(ctx, '#a39ba7', cx + r * 0.3 * curl, cy - r * 0.4, r * 0.45)
+  ctx.restore()
+}
+
 export function mountArt(root: ParentNode = document) {
   root.querySelectorAll<HTMLCanvasElement>('canvas[data-art]').forEach(canvas => {
     canvas.width = canvas.dataset.art === 'coin' ? 8 : 24

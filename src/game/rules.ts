@@ -2,6 +2,7 @@ export const WIDTH = 600
 export const HEIGHT = 288
 export const STARTING_RIDGE = 204
 export const STEP = 1 / 120
+export const DESTRUCTION_DURATION = 2
 export const GRAVITY = 116
 export const MAX_WIND = 3
 export const DEFAULT_SEED = 7153

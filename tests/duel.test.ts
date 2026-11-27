@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Duel } from '../src/game/duel.ts'
 import { chooseCpuMove } from '../src/game/cpu.ts'
 import { seededRandom } from '../src/game/terrain.ts'
-import { DEFAULT_SEED, HEIGHT, LAST_ROUND, MAX_WIND, STARTING_RIDGE, STEP, WIDTH, type Action, type Side } from '../src/game/rules.ts'
+import { DEFAULT_SEED, DESTRUCTION_DURATION, HEIGHT, LAST_ROUND, MAX_WIND, STARTING_RIDGE, STEP, WIDTH, type Action, type Side } from '../src/game/rules.ts'
 
 function resolve(game: Duel) {
   let ticks = 0
@@ -127,6 +127,7 @@ test('identical shots give identical impact, damage, settling and terrain across
   const first = replay([1 / 60])
   assert.equal(first.cannons[1].hp, 70)
   assert.ok(first.events.some(e => e.type === 'burst'))
+  assert.ok(first.events.every(e => e.type !== 'destroy'))
   assert.deepEqual(first, replay([1 / 30, 1 / 144, 1 / 52]))
 })
 
@@ -311,13 +312,34 @@ test('self-damage is possible and a small drop is harmless', () => {
   assert.equal(c.hp, 100)
 })
 
+test('lethal fragments trigger one destruction at the hull', () => {
+  const game = new Duel()
+  const target = game.cannons[1]
+  target.hp = 10
+  game.commit('basic')
+  const fragment = game.shells[0]
+  Object.assign(fragment, { kind: 'fragment', x: target.x, y: target.y - 5, vx: 0, vy: 0 })
+  game.shells.push({ ...fragment })
+  game.step()
+  const destroyed = game.events.filter(e => e.type === 'destroy')
+  assert.deepEqual(destroyed.map(e => [e.side, e.x, e.y]), [[target.id, target.x, target.y - 7]])
+  assert.equal(target.hp, 0)
+  assert.ok(resolve(game) * STEP >= DESTRUCTION_DURATION)
+  assert.deepEqual(game.outcome, { reason: 'knockout', winner: 0 })
+})
+
 test('falling out of the arena causes a knockout and simultaneous losses draw', () => {
   for (const both of [false, true]) {
     const game = new Duel()
-    for (const c of both ? game.cannons : [game.cannons[1]]) {
+    const falling = both ? game.cannons : [game.cannons[1]]
+    for (const c of falling) {
       for (let y = c.y; y < HEIGHT; y++) game.terrain.cells.fill(0, y * WIDTH + c.x - 12, y * WIDTH + c.x + 13)
     }
-    miss(game)
+    game.aim(85, 100)
+    game.commit('basic')
+    for (let tick = 0; tick < 900 && falling.some(c => c.hp > 0); tick++) game.step()
+    assert.deepEqual(game.events.filter(e => e.type === 'destroy').map(e => e.side), falling.map(c => c.id))
+    assert.ok(resolve(game) * STEP >= DESTRUCTION_DURATION)
     assert.equal(game.phase, 'finished')
     assert.deepEqual(game.outcome, { reason: 'knockout', winner: both ? 'draw' : 0 })
     assert.equal(game.commit('basic'), false)
@@ -337,6 +359,7 @@ test('a 12-round match uses both final turns, compares HP and alternates the rem
     assert.equal(turns, 24)
     assert.equal(game.round, 12)
     assert.deepEqual(game.outcome, { reason: 'round-limit', winner: tied ? 'draw' : 1 })
+    assert.ok(game.events.every(e => e.type !== 'destroy'))
     const next = game.rematch()
     assert.equal(next.active, 1)
     assert.equal(next.phase, 'aiming')

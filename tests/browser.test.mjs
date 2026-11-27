@@ -71,6 +71,24 @@ async function groundOutline(page) {
   })
 }
 
+async function waitForKnockoutStage(page, stage) {
+  await page.waitForFunction(stage => {
+    if (document.getElementById('hp-1').textContent !== '0' || !document.getElementById('stage-overlay').hidden) return false
+    const field = document.getElementById('field')
+    // The backdrop is a separate layer. Sample the canvas around the right-hand tank.
+    const width = field.width / 4
+    const { data } = field.getContext('2d').getImageData(field.width - width, 0, width, field.height)
+    let fire = 0
+    let smoke = 0
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2], alpha = data[i + 3]
+      if (alpha === 255 && r > 250 && g > 150 && b < 195) fire++
+      if (alpha > 32 && alpha < 255 && Math.max(r, g, b) - Math.min(r, g, b) < 30) smoke++
+    }
+    return stage === 'blast' ? fire > 150 : smoke > 150 && fire < 40
+  }, stage, { timeout: 7000 })
+}
+
 async function nextPlayer(page, side) {
   await page.locator('.scoreboard').getByText(`Player ${side}’s turn`, { exact: true }).waitFor({ timeout: 10000 })
   const activeCard = page.locator('.scoreboard [aria-current="true"]')
@@ -176,6 +194,8 @@ test('desktop players adjust to the wind, complete a knockout, and rematch on ne
     assert.equal(await page.locator('#angle').inputValue(), '30')
     assert.equal(await page.locator('#power').inputValue(), String(power))
   }
+  await waitForKnockoutStage(page, 'blast')
+  await waitForKnockoutStage(page, 'smoke')
   await page.getByRole('heading', { name: 'Player 1 wins!' }).waitFor()
   assert.equal(await page.locator('#wins-0').textContent(), '1')
   assert.equal(await page.locator('#turn-notice > span').count(), 0)

@@ -1,5 +1,5 @@
 import {
-  ACTIONS, ANGLE_MAX, ANGLE_MIN, DEFAULT_SEED, GRAVITY, HEIGHT, LAST_ROUND, MAX_WIND, POWER_MAX,
+  ACTIONS, ANGLE_MAX, ANGLE_MIN, DEFAULT_SEED, DESTRUCTION_DURATION, GRAVITY, HEIGHT, LAST_ROUND, MAX_WIND, POWER_MAX,
   POWER_MIN, STEP, WIDTH, clamp, direction, hitBody, launch, opponent, playerName,
   type Action, type Cannon, type GameMode, type Phase, type Point, type Side,
 } from './rules.ts'
@@ -16,7 +16,7 @@ export interface Shell extends Point {
   nextCut: number
 }
 export interface GameEvent extends Point {
-  type: 'fire' | 'burst' | 'split' | 'break' | 'damage' | 'fall' | 'defense' | 'drill' | 'miss'
+  type: 'fire' | 'burst' | 'split' | 'break' | 'damage' | 'fall' | 'destroy' | 'defense' | 'drill' | 'miss'
   side: Side
   size: number
 }
@@ -55,6 +55,7 @@ export class Duel {
   private fallSpeed = [0, 0]
   private settleTime = 0
   private hitStop = 0
+  private destructionTimeLeft = 0
 
   constructor(seed = DEFAULT_SEED, opener: Side = 0, mode: GameMode = 'local') {
     this.seed = seed
@@ -121,6 +122,7 @@ export class Duel {
   }
 
   step() {
+    if (this.destructionTimeLeft > 0) this.destructionTimeLeft -= STEP
     if (this.hitStop > 0) { this.hitStop -= STEP; return }
     if (this.phase === 'flight') {
       const next: Shell[] = []
@@ -215,6 +217,10 @@ export class Duel {
     this.turnDamage[cannon.id] += lost
     if (type === 'fall') this.fallDamage[cannon.id] += lost
     this.emit(type, cannon.x, cannon.y - 15, cannon.id, lost)
+    if (cannon.hp === 0) {
+      this.emit('destroy', cannon.x, cannon.y - 7, cannon.id, 38)
+      this.destructionTimeLeft = DESTRUCTION_DURATION
+    }
   }
 
   private startSettling() {
@@ -242,7 +248,7 @@ export class Duel {
       } else if (cannon.y > HEIGHT + 12) this.hurt(cannon, cannon.hp, 'fall')
       else moving = true
     }
-    if (!moving && this.settleTime >= 0.72) this.finishTurn()
+    if (!moving && this.settleTime >= 0.72 && this.destructionTimeLeft <= 0) this.finishTurn()
   }
 
   private report() {

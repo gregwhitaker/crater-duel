@@ -1,5 +1,5 @@
-import { TEAM, drawCannon } from './art.ts'
-import { HEIGHT, WALL_HALF, WIDTH, flightPoint, launch, type Action } from './game/rules.ts'
+import { TEAM, drawCannon, drawSmokePuff, drawTankExplosion, drawWreck } from './art.ts'
+import { DESTRUCTION_DURATION, HEIGHT, WALL_HALF, WIDTH, flightPoint, launch, type Action, type Point, type Side } from './game/rules.ts'
 import type { Duel, GameEvent } from './game/duel.ts'
 import { seededRandom, type Terrain, type WallSite } from './game/terrain.ts'
 
@@ -8,6 +8,12 @@ interface Particle { x: number; y: number; vx: number; vy: number; life: number;
 interface Trail { x: number; y: number; life: number; color: string }
 interface Ripple { x: number; y: number; age: number; size: number; color: string }
 interface FloatText { x: number; y: number; age: number; label: string; color: string }
+interface TankExplosion extends Point { age: number; side: Side; smoke: (Point & { born: number })[] }
+
+const FIREBALL_DURATION = 0.42
+const SMOKE_START = 0.32
+const SMOKE_INTERVAL = 0.12
+const SMOKE_LIFETIME = 0.95
 
 const soil = ['#f6c18b', '#dda073', '#c88462', '#ad6758', '#945653', '#7c4950', '#6d404b', '#5e3848', '#523345', '#432e40', '#36283b']
 
@@ -127,6 +133,7 @@ export class Renderer {
   private particles: Particle[] = []
   private trail: Trail[] = []
   private rings: Ripple[] = []
+  private explosions: TankExplosion[] = []
   private text: FloatText[] = []
   private recoil = [0, 0]
   private shakeTime = 0
@@ -156,6 +163,25 @@ export class Renderer {
     const tint = TEAM[e.side]
     if (e.type === 'damage' || e.type === 'fall') {
       this.text.push({ x: e.x, y: Math.min(HEIGHT - 15, e.y - 7), age: 0, label: `−${e.size} HP`, color: '#fff1ce' })
+      return
+    }
+    if (e.type === 'destroy') {
+      // A tank that falls out of the arena sends its plume up from the bottom edge.
+      const y = Math.min(e.y, HEIGHT - 2)
+      this.explosions.push({ x: e.x, y, age: 0, side: e.side, smoke: [] })
+      this.rings.push({ x: e.x, y, age: 0, size: e.size, color: '#ffe5a0' })
+      this.shakeTime = 0.26
+      const debris = [tint.main, tint.dark, '#605564', '#ffc769', tint.light]
+      const count = 20
+      for (let i = 0; i < count; i++) {
+        const angle = (i + Math.random()) * Math.PI / count
+        const speed = 28 + Math.random() * 58
+        this.particles.push({
+          x: e.x + (Math.random() - 0.5) * 14, y,
+          vx: Math.cos(angle) * speed, vy: -Math.sin(angle) * speed - 22,
+          life: 0.45 + Math.random() * 0.5, color: debris[i % debris.length], size: 1 + i % 4, gravity: 150,
+        })
+      }
       return
     }
     if (e.type === 'fire') this.recoil[e.side] = 3
@@ -188,10 +214,19 @@ export class Renderer {
     for (const p of this.particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.gravity * dt; p.life -= dt }
     for (const p of this.trail) p.life -= dt
     for (const r of this.rings) r.age += dt
+    for (const explosion of this.explosions) {
+      explosion.age += dt
+      const born = SMOKE_START + explosion.smoke.length * SMOKE_INTERVAL
+      if (explosion.age >= born && born + SMOKE_LIFETIME <= DESTRUCTION_DURATION) {
+        const wreck = this.game.cannons[explosion.side]
+        explosion.smoke.push({ x: wreck.x, y: Math.min(wreck.y - 6, HEIGHT - 2), born })
+      }
+    }
     for (const label of this.text) label.age += dt
     this.particles = this.particles.filter(p => p.life > 0)
     this.trail = this.trail.filter(p => p.life > 0)
     this.rings = this.rings.filter(r => r.age < 0.32)
+    this.explosions = this.explosions.filter(e => e.age < DESTRUCTION_DURATION)
     this.text = this.text.filter(t => t.age < 1.05)
     this.shakeTime = Math.max(0, this.shakeTime - dt)
     this.recoil = this.recoil.map(r => Math.max(0, r - dt * 15))
@@ -206,6 +241,10 @@ export class Renderer {
     if (game.phase === 'aiming' && action === 'wall') this.wallPreview(site, legal)
     for (const c of game.cannons) {
       if (c.y > HEIGHT + 3) continue
+      if (c.hp === 0) {
+        drawWreck(ctx, c.x, c.y, c.id)
+        continue
+      }
       if (c.shield) {
         ctx.fillStyle = c.id === 0 ? '#9affa826' : '#ffa78130'
         ctx.strokeStyle = TEAM[c.id].light
@@ -236,6 +275,13 @@ export class Renderer {
       ctx.fillRect(x - 1, y - 1, 3, 3)
       ctx.fillStyle = '#fff2c5'
       ctx.fillRect(x, y - 1, 2, 1)
+    }
+    for (const e of this.explosions) {
+      for (const [i, puff] of e.smoke.entries()) {
+        const progress = (e.age - puff.born) / SMOKE_LIFETIME
+        if (progress < 1) drawSmokePuff(ctx, puff.x, puff.y, progress, i, game.wind)
+      }
+      if (e.age < FIREBALL_DURATION) drawTankExplosion(ctx, e.x, e.y, e.age / FIREBALL_DURATION)
     }
     for (const r of this.rings) {
       ctx.strokeStyle = r.color
