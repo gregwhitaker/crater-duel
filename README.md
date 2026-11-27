@@ -50,3 +50,7 @@ Open the local address printed by Vite. To play on a phone on the same network, 
 ## Deploy to GitHub Pages
 
 In the repository’s **Settings → Pages**, set **Source** to **GitHub Actions**. Push to the default branch or run **Deploy Crater Duel to Pages** from the Actions tab on that branch. The workflow runs both test suites before publishing `dist/`. [Deployment workflow](.github/workflows/pages.yml)
+
+## License
+
+Crater Duel is licensed under the [Apache License 2.0](LICENSE). The bundled Barlow and Space Mono fonts use the [SIL Open Font License 1.1](public/assets/font-licenses.txt).
