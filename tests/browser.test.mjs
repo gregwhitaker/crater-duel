@@ -248,7 +248,17 @@ test('the arena, both sliders and Fire fit desktop, split-window and phone viewp
   const page = await openGame(t, { viewport: { width: 1280, height: 800 } })
   assert.equal(await button(page, 'Fire').innerText(), 'Fire')
   await page.evaluate(() => document.fonts.ready)
-  for (const [width, height] of [[1440, 900], [1280, 720], [1024, 600], [661, 960], [610, 520], [390, 844], [320, 568], [844, 390], [667, 375]]) {
+  const groundJoins = await page.locator('#field').evaluate(field => {
+    const column = (canvas, x) => canvas.getContext('2d').getImageData(x, 0, 1, canvas.height).data
+    return ['left', 'right'].every(side => {
+      const edge = document.querySelector(`.terrain-edge.${side}`)
+      const ground = column(field, side === 'left' ? 0 : field.width - 1)
+      const scenery = column(edge, side === 'left' ? edge.width - 1 : 0)
+      return ground.at(-1) === 255 && ground.every((value, i) => value === scenery[i])
+    })
+  })
+  assert.ok(groundJoins, 'scenery must join the terrain at both ends of the arena')
+  for (const [width, height] of [[2560, 720], [1440, 900], [1280, 720], [1024, 600], [661, 960], [610, 520], [390, 844], [320, 568], [844, 390], [667, 375]]) {
     await page.setViewportSize({ width, height })
     const fit = await page.evaluate(() => {
       const rect = id => document.getElementById(id).getBoundingClientRect()
@@ -256,7 +266,13 @@ test('the arena, both sliders and Fire fit desktop, split-window and phone viewp
       const field = document.getElementById('field')
       const play = rect('field')
       const arena = rect('arena')
+      const backdrop = rect('backdrop')
+      const left = document.querySelector('.terrain-edge.left').getBoundingClientRect()
+      const right = document.querySelector('.terrain-edge.right').getBoundingClientRect()
       return {
+        backdropFills: Math.abs(backdrop.left - arena.left) < 1 && Math.abs(backdrop.right - arena.right) < 1,
+        groundFills: left.left <= arena.left && Math.abs(left.right - play.left) < 1 &&
+          Math.abs(right.left - play.right) < 1 && right.right >= arena.right,
         uniformScale: Math.abs(play.width / field.width - play.height / field.height) < 0.001,
         fieldFits: play.left >= arena.left - 1 && play.right <= arena.right + 1 && play.top >= arena.top - 1 && play.bottom <= arena.bottom + 1,
         turnFits: rect('player-0').right <= turn.left && turn.right <= rect('player-1').left,
@@ -275,6 +291,7 @@ test('the arena, both sliders and Fire fit desktop, split-window and phone viewp
         arenaHeight: rect('arena').height,
       }
     })
+    assert.ok(fit.backdropFills && fit.groundFills, `gap in the arena scenery at ${width}×${height}`)
     assert.ok(fit.turnFits && fit.scoresFit, `scoreboard clipped at ${width}×${height}`)
     assert.ok(fit.uniformScale && fit.fieldFits, `distorted or clipped playfield at ${width}×${height}`)
     assert.ok(fit.controlsInView, `controls clipped at ${width}×${height}`)

@@ -120,7 +120,7 @@ class GroundPainting {
 }
 
 export class Renderer {
-  private canvas: HTMLCanvasElement
+  private world: HTMLElement
   private ctx: Ink
   private game: Duel
   private ground: GroundPainting
@@ -133,14 +133,23 @@ export class Renderer {
   private sampleTime = 0
   shakeEnabled = true
 
-  constructor(canvas: HTMLCanvasElement, game: Duel) {
+  constructor(world: HTMLElement, game: Duel) {
     this.game = game
-    this.canvas = canvas
+    this.world = world
+    const canvas = world.querySelector<HTMLCanvasElement>('#field')!
     canvas.width = WIDTH
     canvas.height = HEIGHT
     this.ctx = canvas.getContext('2d')!
     this.ctx.imageSmoothingEnabled = false
     this.ground = new GroundPainting(game)
+    // Reflect the starting terrain into the scenery beyond each end of the field.
+    for (const edge of world.querySelectorAll<HTMLCanvasElement>('.terrain-edge')) {
+      edge.width = WIDTH
+      edge.height = HEIGHT
+      const ctx = edge.getContext('2d')!
+      ctx.setTransform(-1, 0, 0, 1, WIDTH, 0)
+      this.ground.paint(ctx)
+    }
   }
 
   effect(e: GameEvent) {
@@ -191,7 +200,7 @@ export class Renderer {
   draw(action: Action, site: WallSite | null, legal: WallSite[]) {
     const { ctx, game } = this
     ctx.clearRect(0, 0, WIDTH, HEIGHT)
-    this.canvas.style.transform = this.shakeEnabled && this.shakeTime > 0 ? `translate(${Math.round(Math.sin(this.shakeTime * 170) * this.shakeTime * 13)}px, ${Math.round(Math.cos(this.shakeTime * 134) * this.shakeTime * 9)}px)` : ''
+    this.world.style.transform = this.shakeEnabled && this.shakeTime > 0 ? `translate(${Math.round(Math.sin(this.shakeTime * 170) * this.shakeTime * 13)}px, ${Math.round(Math.cos(this.shakeTime * 134) * this.shakeTime * 9)}px)` : ''
     this.ground.paint(ctx)
     if (game.phase === 'aiming' && action !== 'shield' && action !== 'wall') this.guide()
     if (game.phase === 'aiming' && action === 'wall') this.wallPreview(site, legal)

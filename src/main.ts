@@ -276,7 +276,7 @@ function reset(next: Duel) {
   const firstMatch = !game
   if (!firstMatch) changeBackdrop()
   game = next
-  renderer = new Renderer(field, game)
+  renderer = new Renderer(element('arena-world'), game)
   renderer.shakeEnabled = shakeSetting.checked
   sites = []
   siteIndex = 0

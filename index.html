@@ -36,12 +36,14 @@
           <div id="player-1" class="player coral" role="group" aria-labelledby="player-name-1"></div>
         </div>
         <div id="arena" class="arena-view">
-          <div class="arena-world">
-            <img id="backdrop" alt="" />
+          <img id="backdrop" alt="" />
+          <div id="arena-world" class="arena-world">
+            <canvas class="terrain-edge left" aria-hidden="true"></canvas>
+            <canvas class="terrain-edge right" aria-hidden="true"></canvas>
             <canvas id="field" aria-label="Battlefield" aria-description="The cannons start on opposite hills. Use the controls below to take your turn."></canvas>
             <span id="cannon-turn" class="cannon-turn" aria-hidden="true" hidden></span>
+            <div id="turn-notice" aria-hidden="true"></div>
           </div>
-          <div id="turn-notice" aria-hidden="true"></div>
           <div id="stage-overlay" class="stage-overlay" hidden>
             <div class="turn-card">
               <span id="overlay-label" class="eyebrow"></span>
