@@ -1,4 +1,38 @@
+# npm dependencies, cache, and logs
 node_modules/
+.npm/
+*.log
+npm-debug.log*
+
+# Vite and TypeScript build output
 dist/
-.DS_Store
+.vite/
+.vite-temp/
 .cache/
+*.tsbuildinfo
+
+# Coverage and Playwright artifacts
+/coverage/
+/test-results/
+/playwright-report/
+/blob-report/
+/.playwright-browsers/
+
+# Local environment files
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json

@@ -4,6 +4,8 @@ A local two-player artillery game built with TypeScript and Canvas 2D. Share a k
 
 [Play Crater Duel in your browser](https://gregwhitaker.github.io/crater-duel/)
 
+![Player 1 lines up a split shot across Copper Canyon while Player 2 waits under a shield.](docs/images/crater-duel.webp)
+
 ## How to play
 
 Each cannon starts with 100 HP. Knock out the other cannon or finish round 12 with more HP. A double knockout or a tie at the round limit ends in a draw.
