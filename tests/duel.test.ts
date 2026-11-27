@@ -1,0 +1,277 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Duel } from '../src/game/duel.ts'
+import { DEFAULT_SEED, HEIGHT, STARTING_RIDGE, STEP, WIDTH, type Action, type Side } from '../src/game/rules.ts'
+
+function resolve(game: Duel) {
+  let ticks = 0
+  while (game.phase === 'flight' || game.phase === 'settling') {
+    game.step()
+    assert.ok(++ticks < 900, 'A committed action must finish within 7.5 simulated seconds')
+  }
+  return ticks
+}
+
+function miss(game: Duel) {
+  game.aim(85, 100)
+  assert.ok(game.commit('basic'))
+  resolve(game)
+}
+
+function savedCredits(opener: Side, rounds = 2) {
+  const game = new Duel(DEFAULT_SEED, opener)
+  for (let i = 0; i < rounds * 2; i++) miss(game)
+  game.events.length = 0
+  return game
+}
+
+test('the seeded map is symmetric and both openers get equal starting resources', () => {
+  const a = new Duel()
+  const b = new Duel(DEFAULT_SEED, 1)
+  assert.deepEqual(a.terrain.cells, b.terrain.cells)
+  const newMap = new Duel(42)
+  assert.deepEqual(newMap.terrain.cells, new Duel(42).terrain.cells)
+  const altered = a.terrain.originalSurface.filter((y, x) => Math.abs(y - newMap.terrain.originalSurface[x]) > 5)
+  assert.ok(altered.length > WIDTH / 4, 'a fresh seed must change the hills, not just surface noise')
+  for (let x = 0; x < WIDTH / 2; x++) assert.equal(newMap.terrain.surface(x), newMap.terrain.surface(WIDTH - 1 - x))
+  for (let x = 0; x < WIDTH / 2; x++) assert.equal(a.terrain.surface(x), a.terrain.surface(WIDTH - 1 - x))
+  assert.deepEqual(a.cannons.map(c => [c.hp, c.credits, c.y]), [[100, 1, STARTING_RIDGE], [100, 1, STARTING_RIDGE]])
+  assert.equal(b.active, 1)
+})
+
+test('identical shots give identical impact, damage, settling and terrain across frame cadences', () => {
+  function replay(cadence: number[]) {
+    const game = new Duel()
+    game.aim(30, 82)
+    game.commit('basic')
+    let frame = 0
+    let remainder = 0
+    while (game.phase !== 'aiming') {
+      remainder += cadence[frame++ % cadence.length]
+      while (remainder >= STEP) { game.step(); remainder -= STEP }
+      assert.ok(frame < 800)
+    }
+    return { events: game.events, cannons: game.cannons, terrain: game.terrain.cells }
+  }
+  const first = replay([1 / 60])
+  assert.equal(first.cannons[1].hp, 70)
+  assert.ok(first.events.some(e => e.type === 'burst'))
+  assert.deepEqual(first, replay([1 / 30, 1 / 144, 1 / 52]))
+})
+
+test('a second click cannot spend or fire twice, and unaffordable actions spend nothing', () => {
+  const game = new Duel()
+  assert.equal(game.commit('split'), false)
+  assert.equal(game.current.credits, 1)
+  miss(game)
+  assert.equal(game.phase, 'aiming')
+  assert.equal(game.active, 1)
+  miss(game)
+  assert.equal(game.round, 2)
+  assert.deepEqual(game.cannons.map(c => c.credits), [2, 2])
+  game.aim(35, 62)
+  assert.ok(game.commit('split'))
+  assert.equal(game.commit('split'), false)
+  assert.equal(game.commit('basic'), false)
+  assert.equal(game.shells.length, 1)
+  assert.equal(game.phase, 'flight')
+  assert.equal(game.current.credits, 0)
+  game.aim(10, 10)
+  assert.equal(game.current.angle, 35)
+  resolve(game)
+  assert.equal(game.active, 1)
+  assert.equal(game.cannons[1].credits, 2)
+  assert.equal(game.events.filter(e => e.type === 'split').length, 1)
+  assert.equal(game.events.filter(e => e.type === 'burst').length, 3)
+  assert.equal(game.phase, 'aiming')
+  assert.equal(game.current.angle, 85)
+  miss(game)
+  assert.deepEqual([game.current.angle, game.current.power, game.current.credits], [35, 62, 1])
+})
+
+test('an off-screen shot and a timed-out projectile both hand control over', () => {
+  const game = new Duel()
+  miss(game)
+  assert.equal(game.phase, 'aiming')
+  assert.equal(game.active, 1)
+  assert.match(game.lastReport, /missed/)
+  game.commit('basic')
+  game.shells[0].age = 5
+  resolve(game)
+  assert.equal(game.active, 0)
+  assert.equal(game.round, 2)
+  assert.match(game.lastReport, /missed/)
+})
+
+test('high lobs travel through the additional airspace and return to the terrain', () => {
+  const game = new Duel()
+  game.aim(60, 75)
+  game.commit('basic')
+  let apex = STARTING_RIDGE
+  let ticks = 0
+  while (game.phase === 'flight') {
+    apex = Math.min(apex, game.shells[0].y)
+    game.step()
+    assert.ok(++ticks < 900)
+  }
+  assert.ok(apex >= 0 && apex < STARTING_RIDGE - 125)
+  assert.ok(game.events.some(e => e.type === 'burst'))
+})
+
+test('a high-speed shell hits a one-cell wall between consecutive positions', () => {
+  const game = new Duel()
+  for (let y = 50; y < 140; y++) game.terrain.cells[y * WIDTH + 100] = 2
+  game.commit('basic')
+  Object.assign(game.shells[0], { x: 99.3, y: 72, vx: 265, vy: 0 })
+  assert.equal(game.terrain.solid(99.3, 72), false)
+  assert.equal(game.terrain.solid(99.3 + 265 * STEP, 72), false)
+  game.step()
+  const hit = game.events.find(e => e.type === 'burst')!
+  assert.ok(hit.x >= 100 && hit.x < 101)
+  assert.equal(game.terrain.solid(100, 72), false)
+  assert.equal(game.commit('basic'), false)
+})
+
+test('walls need supported nearby ground, exclude both cannons and end the turn', () => {
+  const game = savedCredits(0, 1)
+  for (const x of [game.current.x, game.cannons[1].x, game.current.x + 73, -100, NaN]) {
+    assert.equal(game.commit('wall', x), false)
+  }
+  const x = game.current.x + 32
+  const missing = (HEIGHT - 1) * WIDTH + x
+  const column = game.terrain.cells.slice()
+  for (let i = x; i <= missing; i += WIDTH) game.terrain.cells[i] = 0
+  assert.equal(game.commit('wall', x), false)
+  assert.equal(game.current.credits, 2)
+  game.terrain.cells.set(column)
+  const site = game.terrain.wallSite(x, game.current, game.cannons)!
+  assert.ok(game.commit('wall', x))
+  assert.ok(game.terrain.solid(x, site.top))
+  assert.equal(game.commit('basic'), false)
+  assert.equal(game.current.credits, 0)
+  resolve(game)
+  assert.equal(game.active, 1)
+  assert.equal(game.events.some(e => e.type === 'fire'), false)
+  for (let dx = -5; dx <= 5; dx++) {
+    const ground = game.terrain.surface(x + dx)
+    for (let y = ground; y < HEIGHT; y++) assert.ok(game.terrain.solid(x + dx, y))
+  }
+  // Sever the entire base of the wall. The remaining cap must not float.
+  game.terrain.carve(x, site.top + 24, 20)
+  assert.ok(game.terrain.solid(x, site.top))
+  game.terrain.releaseUnsupported()
+  assert.equal(game.terrain.solid(x, site.top), false)
+})
+
+function attack(defense: 'wall' | 'shield' | null, shot: Action) {
+  const game = savedCredits(1)
+  if (defense === null) miss(game)
+  else {
+    assert.ok(game.commit(defense, game.current.x - 28))
+    resolve(game)
+  }
+  game.events.length = 0
+  game.aim(30, 82)
+  assert.ok(game.commit(shot))
+  resolve(game)
+  return game
+}
+
+test('an opponent’s wall stops a direct shot and gives a burrow shot a tactical use', () => {
+  const open = attack(null, 'basic')
+  const covered = attack('wall', 'basic')
+  const drilled = attack('wall', 'burrow')
+  assert.equal(open.cannons[1].hp, 70)
+  assert.equal(covered.cannons[1].hp, 100)
+  assert.equal(covered.cannons[1].y, STARTING_RIDGE)
+  const entry = drilled.events.find(e => e.type === 'drill')!
+  const burst = drilled.events.find(e => e.type === 'burst')!
+  assert.ok(burst.x > entry.x + 15)
+  assert.ok(burst.y > entry.y)
+  assert.ok(drilled.cannons[1].y > covered.cannons[1].y + 10)
+  assert.ok(drilled.events.some(e => e.type === 'fall' && e.side === 1))
+  assert.ok(drilled.cannons[1].hp < covered.cannons[1].hp)
+})
+
+test('a shield cancels one enemy hit, preserves the crater and allows fall damage', () => {
+  const unshielded = attack(null, 'burrow')
+  const shielded = attack('shield', 'burrow')
+  assert.deepEqual(shielded.terrain.cells, unshielded.terrain.cells)
+  assert.equal(shielded.cannons[1].y, unshielded.cannons[1].y)
+  assert.equal(shielded.events.filter(e => e.type === 'break').length, 1)
+  assert.equal(shielded.events.filter(e => e.type === 'damage' && e.side === 1).length, 0)
+  assert.ok(shielded.events.some(e => e.type === 'fall'))
+  assert.ok(shielded.cannons[1].hp < 100)
+  assert.ok(shielded.cannons[1].hp > unshielded.cannons[1].hp)
+  assert.equal(shielded.cannons[1].shield, false)
+})
+
+test('a shield expires at its owner’s next turn or on the first damaging fragment', () => {
+  const game = savedCredits(0, 1)
+  game.commit('shield')
+  resolve(game)
+  assert.equal(game.cannons[0].shield, true)
+  miss(game)
+  assert.equal(game.cannons[0].shield, false)
+  const group = savedCredits(1)
+  group.commit('shield')
+  resolve(group)
+  group.commit('split')
+  Object.assign(group.shells[0], { x: group.cannons[1].x - 11, y: group.cannons[1].y - 5, vx: 200, vy: 0, kind: 'fragment' })
+  group.shells.push({ ...group.shells[0], id: 87 })
+  resolve(group)
+  assert.equal(group.events.filter(e => e.type === 'break').length, 1)
+  assert.ok(group.events.some(e => e.type === 'damage' && e.side === 1))
+})
+
+test('self-damage is possible and a small drop is harmless', () => {
+  const game = new Duel()
+  game.aim(85, 10)
+  game.commit('basic')
+  resolve(game)
+  assert.ok(game.cannons[0].hp < 100)
+  assert.equal(game.cannons[1].hp, 100)
+  const settling = new Duel()
+  const c = settling.cannons[0]
+  const start = c.y
+  for (let y = start; y < start + 7; y++) settling.terrain.cells.fill(0, y * WIDTH + c.x - 12, y * WIDTH + c.x + 13)
+  miss(settling)
+  assert.equal(c.y, start + 7)
+  assert.equal(c.hp, 100)
+})
+
+test('falling out of the arena causes a knockout and simultaneous losses draw', () => {
+  for (const both of [false, true]) {
+    const game = new Duel()
+    for (const c of both ? game.cannons : [game.cannons[1]]) {
+      for (let y = c.y; y < HEIGHT; y++) game.terrain.cells.fill(0, y * WIDTH + c.x - 12, y * WIDTH + c.x + 13)
+    }
+    miss(game)
+    assert.equal(game.phase, 'finished')
+    assert.deepEqual(game.outcome, { reason: 'knockout', winner: both ? 'draw' : 0 })
+    assert.equal(game.commit('basic'), false)
+  }
+})
+
+test('a 12-round match uses both final turns, compares HP and alternates the rematch opener', () => {
+  for (const tied of [false, true]) {
+    const game = new Duel()
+    let turns = 0
+    while (game.phase !== 'finished') {
+      if (turns === 0 && !tied) { game.aim(85, 10); game.commit('basic'); resolve(game) }
+      else miss(game)
+      turns++
+      assert.ok(turns <= 24)
+    }
+    assert.equal(turns, 24)
+    assert.equal(game.round, 12)
+    assert.deepEqual(game.outcome, { reason: 'round-limit', winner: tied ? 'draw' : 1 })
+    const next = game.rematch()
+    assert.equal(next.active, 1)
+    assert.equal(next.phase, 'aiming')
+    assert.equal(next.round, 1)
+    assert.deepEqual(next.cannons.map(c => [c.hp, c.credits, c.angle, c.power]), [[100, 1, 45, 65], [100, 1, 45, 65]])
+    assert.deepEqual(next.terrain.cells, new Duel().terrain.cells)
+    assert.equal(next.rematch().active, 0)
+  }
+})
