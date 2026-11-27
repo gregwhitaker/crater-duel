@@ -11,13 +11,17 @@ before(async () => {
 })
 after(async () => { await browser?.close(); await server?.close() })
 
-async function openGame(t, options, initialSeed) {
+async function openMenu(t, options, initialSeed, manualClock = false) {
   const context = await browser.newContext(options)
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('response', response => { if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`) })
   t.after(async () => { await context.close(); assert.deepEqual(errors, []) })
+  if (manualClock) {
+    await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') })
+    await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'))
+  }
   if (initialSeed !== undefined) {
     await page.addInitScript(seed => {
       const randomValues = crypto.getRandomValues.bind(crypto)
@@ -32,11 +36,17 @@ async function openGame(t, options, initialSeed) {
     }, initialSeed)
   }
   await page.goto(new URL('/crater-duel/', server.resolvedUrls.local[0]).href)
-  await page.getByRole('button', { name: 'Fire', exact: true }).waitFor()
+  await page.getByRole('dialog', { name: 'Choose your opponent' }).waitFor()
   return page
 }
 
 const button = (page, name) => page.getByRole('button', { name, exact: true })
+
+async function openGame(...args) {
+  const page = await openMenu(...args)
+  await button(page, 'Two players').click()
+  return page
+}
 
 async function loadedBackdrop(page) {
   return page.locator('#backdrop').evaluate(async image => {
@@ -106,6 +116,26 @@ test('the handoff notice is centered, leaves the field interactive, and fades on
   assert.equal(await notice.count(), 0)
 })
 
+test('startup waits for an explicit opponent choice, including on a returning visit', async t => {
+  const page = await openMenu(t, { viewport: { width: 1024, height: 768 } }, 42, true)
+  await page.evaluate(() => localStorage.setItem('crater-duel-solo', 'on'))
+  await page.reload()
+  const chooser = page.getByRole('dialog', { name: 'Choose your opponent' })
+  await chooser.waitFor()
+  await page.keyboard.press('Escape')
+  await page.mouse.click(3, 3)
+  await page.keyboard.press('ArrowRight')
+  await page.clock.runFor(6000)
+  assert.ok(await chooser.isVisible())
+  assert.ok(await button(page, 'Keep playing').isHidden())
+  assert.ok(await button(page, 'Fire').isHidden())
+  assert.equal(await page.locator('#turn-notice').textContent(), '')
+  await button(page, 'Two players').press('Enter')
+  await nextPlayer(page, 1)
+  assert.ok(await chooser.isHidden())
+  assert.equal(await page.locator('header').getByRole('button', { name: /Two players|Play vs CPU/ }).count(), 0)
+})
+
 test('desktop players adjust to the wind, complete a knockout, and rematch on new terrain', async t => {
   const page = await openGame(t, { viewport: { width: 1280, height: 800 } }, 42)
   await nextPlayer(page, 1)
@@ -135,6 +165,7 @@ test('desktop players adjust to the wind, complete a knockout, and rematch on ne
     }
     if (i === rounds.length - 1) break
     await nextPlayer(page, 2)
+    assert.equal(await page.locator('#arena .impact-marker').count(), 0)
     assert.equal(await page.locator('#wind').getAttribute('aria-label'), wind)
     assert.equal(await page.locator('#hp-1').textContent(), String(100 - (i + 1) * 30))
     // The other player chooses a high lob that exits the field.
@@ -146,6 +177,7 @@ test('desktop players adjust to the wind, complete a knockout, and rematch on ne
     assert.equal(await page.locator('#power').inputValue(), String(power))
   }
   await page.getByRole('heading', { name: 'Player 1 wins!' }).waitFor()
+  assert.equal(await page.locator('#wins-0').textContent(), '1')
   assert.equal(await page.locator('#turn-notice > span').count(), 0)
   assert.equal(await page.locator('.scoreboard [aria-current="true"]').count(), 0)
   assert.equal(await page.locator('#turn-label').textContent(), 'Match complete')
@@ -155,6 +187,7 @@ test('desktop players adjust to the wind, complete a knockout, and rematch on ne
   assert.equal(await page.locator('#turn-notice').textContent(), 'Player 2’s turn')
   assert.notEqual(await loadedBackdrop(page), initialBackdrop)
   await nextPlayer(page, 2)
+  assert.equal(await page.locator('#wins-0').textContent(), '1')
   assert.equal(await page.locator('#round-number').textContent(), '01')
   assert.equal(await page.locator('#hp-1').textContent(), '100')
   assert.equal(await page.evaluate(() => performance.timeOrigin), start)
@@ -215,12 +248,17 @@ test('the arena, both sliders and Fire fit desktop, split-window and phone viewp
   const page = await openGame(t, { viewport: { width: 1280, height: 800 } })
   assert.equal(await button(page, 'Fire').innerText(), 'Fire')
   await page.evaluate(() => document.fonts.ready)
-  for (const [width, height] of [[1440, 900], [1280, 720], [1024, 600], [661, 960], [610, 520], [390, 844], [320, 568], [844, 390]]) {
+  for (const [width, height] of [[1440, 900], [1280, 720], [1024, 600], [661, 960], [610, 520], [390, 844], [320, 568], [844, 390], [667, 375]]) {
     await page.setViewportSize({ width, height })
     const fit = await page.evaluate(() => {
       const rect = id => document.getElementById(id).getBoundingClientRect()
       const turn = rect('turn-label')
+      const field = document.getElementById('field')
+      const play = rect('field')
+      const arena = rect('arena')
       return {
+        uniformScale: Math.abs(play.width / field.width - play.height / field.height) < 0.001,
+        fieldFits: play.left >= arena.left - 1 && play.right <= arena.right + 1 && play.top >= arena.top - 1 && play.bottom <= arena.bottom + 1,
         turnFits: rect('player-0').right <= turn.left && turn.right <= rect('player-1').left,
         scoresFit: [...document.querySelectorAll('.player')].every(card => {
           const bounds = card.getBoundingClientRect()
@@ -238,10 +276,81 @@ test('the arena, both sliders and Fire fit desktop, split-window and phone viewp
       }
     })
     assert.ok(fit.turnFits && fit.scoresFit, `scoreboard clipped at ${width}×${height}`)
+    assert.ok(fit.uniformScale && fit.fieldFits, `distorted or clipped playfield at ${width}×${height}`)
     assert.ok(fit.controlsInView, `controls clipped at ${width}×${height}`)
     assert.ok(fit.pageWidth <= width, `horizontal overflow at ${width}×${height}`)
     assert.ok(fit.arenaHeight > 120, `arena collapsed at ${width}×${height}`)
   }
+})
+
+test('a solo match plays its own turns, keeps its series, and lets the CPU open a rematch', async t => {
+  const page = await openMenu(t, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, 42, true)
+  await button(page, 'Play vs CPU').tap()
+  assert.equal(await page.locator('#player-name-1').textContent(), 'CPU')
+  assert.equal(await page.locator('#turn-label').textContent(), 'Your turn')
+  await page.locator('#angle').press('End')
+  await page.locator('#power').press('End')
+  await button(page, 'Fire').tap()
+  await page.clock.runFor(1800)
+  assert.equal(await page.locator('#turn-label').textContent(), 'CPU’s turn')
+  assert.ok(await button(page, 'CPU turn').isDisabled())
+  assert.ok(await page.locator('#angle').isDisabled())
+  const aim = await page.locator('#angle').inputValue()
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('2')
+  await page.keyboard.press('Space')
+  assert.equal(await page.locator('#angle').inputValue(), aim)
+  assert.equal(await page.locator('[aria-pressed="true"][data-action]').getAttribute('data-action'), 'basic')
+  await button(page, 'Settings').tap()
+  await page.clock.runFor(5000)
+  assert.equal(await page.locator('#turn-label').textContent(), 'CPU’s turn')
+  await button(page, 'Done').tap()
+  await page.clock.runFor(9000)
+  assert.ok(await button(page, 'Fire').isEnabled())
+  assert.equal(await page.locator('#round-number').textContent(), '02')
+  for (let i = 0; i < 11 && await page.locator('#stage-overlay').isHidden(); i++) {
+    await button(page, 'Fire').tap()
+    await page.clock.runFor(10000)
+  }
+  assert.ok(await button(page, 'Play rematch').isVisible())
+  const totals = await page.locator('#series-score').getAttribute('aria-label')
+  assert.match(totals, /You 1, CPU 0, draws 0|You 0, CPU 1, draws 0|You 0, CPU 0, draws 1/)
+  await button(page, 'Play rematch').tap()
+  assert.equal(await page.locator('#turn-label').textContent(), 'CPU’s turn')
+  await page.clock.runFor(9000)
+  assert.ok(await button(page, 'Fire').isEnabled())
+  await button(page, 'Restart match').tap()
+  await button(page, 'Keep playing').tap()
+  assert.equal(await page.locator('#player-name-1').textContent(), 'CPU')
+  await button(page, 'Restart match').tap()
+  await button(page, 'Two players').tap()
+  assert.equal(await page.locator('#wins-0').textContent(), '0')
+  assert.equal(await page.locator('#wins-1').textContent(), '0')
+  await page.reload()
+  await page.getByRole('dialog', { name: 'Choose your opponent' }).waitFor()
+  await page.clock.runFor(5000)
+  await button(page, 'Play vs CPU').tap()
+  assert.equal(await page.locator('#series-score').getAttribute('aria-label'), totals)
+  assert.equal(await page.locator('#turn-label').textContent(), 'CPU’s turn')
+})
+
+test('a draw adds one to the series and an unfinished restart adds nothing', async t => {
+  const page = await openGame(t, { viewport: { width: 1024, height: 768 } }, 5, true)
+  for (let turn = 0; turn < 24; turn++) {
+    if (turn < 2) {
+      await page.locator('#angle').press('End')
+      await page.locator('#power').press('End')
+    }
+    await button(page, 'Fire').click()
+    await page.clock.runFor(2300)
+  }
+  assert.ok(await page.getByRole('heading', { name: 'It’s a draw!' }).isVisible())
+  assert.equal(await page.locator('#series-draws').textContent(), '· 1 draw')
+  await button(page, 'Play rematch').click()
+  await button(page, 'Fire').click()
+  await button(page, 'Restart match').click()
+  await button(page, 'Two players').click()
+  assert.equal(await page.locator('#series-score').getAttribute('aria-label'), 'Series score. Player 1 0, Player 2 0, draws 1.')
 })
 
 test('full screen toggles and Restart Match regenerates a fresh landscape', async t => {
@@ -257,7 +366,7 @@ test('full screen toggles and Restart Match regenerates a fresh landscape', asyn
   await button(page, 'Enter full screen').waitFor()
   const before = await groundOutline(page)
   await button(page, 'Restart match').click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Restart match', exact: true }).click()
+  await button(page, 'Two players').click()
   assert.equal(await page.locator('#turn-notice').textContent(), 'Player 1’s turn')
   await nextPlayer(page, 1)
   assert.notDeepEqual(await groundOutline(page), before)
@@ -279,7 +388,7 @@ test('each rotation loads every backdrop and consecutive matches have different 
     for (let match = 0; match < expected.size; match++) {
       if (previous) {
         await button(page, 'Restart match').click()
-        await page.getByRole('dialog').getByRole('button', { name: 'Restart match', exact: true }).click()
+        await button(page, 'Two players').click()
       }
       const backdrop = await loadedBackdrop(page)
       assert.notEqual(backdrop, previous)

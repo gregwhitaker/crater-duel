@@ -14,6 +14,7 @@ export const WALL_HEIGHT = 25
 export const WALL_HALF = 5
 
 export type Side = 0 | 1
+export type GameMode = 'local' | 'cpu'
 export type Action = 'basic' | 'split' | 'burrow' | 'shield' | 'wall'
 export type Phase = 'aiming' | 'flight' | 'settling' | 'finished'
 export interface Point { x: number; y: number }
@@ -35,7 +36,10 @@ export const ACTIONS: Record<Action, { name: string; cost: number; description: 
 }
 
 export const actionOrder = Object.keys(ACTIONS) as Action[]
-export const playerName = (side: Side) => `Player ${side + 1}`
+export function playerName(side: Side, mode: GameMode = 'local') {
+  if (mode === 'cpu') return side === 0 ? 'You' : 'CPU'
+  return `Player ${side + 1}`
+}
 export const opponent = (side: Side) => (1 - side) as Side
 export const direction = (side: Side) => side === 0 ? 1 : -1
 export const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n))
@@ -46,6 +50,13 @@ export function launch(cannon: Cannon) {
   const dy = -Math.sin(angle)
   const speed = 50 + 2.16 * cannon.power
   return { x: cannon.x + 19 * dx, y: cannon.y - 11 + 19 * dy, vx: speed * dx, vy: speed * dy }
+}
+
+export function flightPoint(shot: ReturnType<typeof launch>, wind: number, time: number): Point {
+  return {
+    x: shot.x + shot.vx * time + wind * time * time / 2,
+    y: shot.y + shot.vy * time + GRAVITY * time * time / 2,
+  }
 }
 
 export function hitBody(cannon: Cannon, x: number, y: number) {

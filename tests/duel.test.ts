@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Duel } from '../src/game/duel.ts'
+import { chooseCpuMove } from '../src/game/cpu.ts'
+import { seededRandom } from '../src/game/terrain.ts'
 import { DEFAULT_SEED, HEIGHT, LAST_ROUND, MAX_WIND, STARTING_RIDGE, STEP, WIDTH, type Action, type Side } from '../src/game/rules.ts'
 
 function resolve(game: Duel) {
@@ -355,9 +357,94 @@ test('a repeated random seed still gives restarts and rematches distinct valleys
   assert.equal(restarted.opener, first.opener)
   assert.equal(rematched.opener, 0)
   for (const [before, after] of [[first, restarted], [restarted, rematched]]) {
+    assert.notEqual(after.terrain.kind, before.terrain.kind)
     const delta = after.terrain.originalSurface.map((height, x) => height - before.terrain.originalSurface[x])
     assert.ok(Math.max(...delta) - Math.min(...delta) > 20, 'the slopes must visibly change shape')
     for (const cannon of after.cannons) assert.equal(cannon.y, after.terrain.support(cannon.x, 0))
     assert.deepEqual(after.terrain.cells, new Duel(after.seed).terrain.cells)
   }
+})
+
+test('a central ridge intercepts a low shot and a higher arc can clear it', () => {
+  function fire(angle: number, power: number) {
+    const game = new Duel(4)
+    game.aim(angle, power)
+    game.commit('basic')
+    resolve(game)
+    return game
+  }
+  const low = fire(30, 80)
+  assert.equal(low.terrain.kind, 'ridge')
+  assert.ok(low.lastImpacts[0]!.x < WIDTH / 2)
+  assert.equal(low.cannons[1].hp, 100)
+  const high = fire(40, 77)
+  assert.equal(high.cannons[1].hp, 70)
+})
+
+test('a burrow shot can break the shelf support and drop the opposing cannon', () => {
+  const game = new Duel(5)
+  const target = game.cannons[1]
+  const start = target.y
+  assert.equal(game.terrain.kind, 'shelves')
+  assert.equal(game.terrain.support(target.x, 0), start)
+  assert.ok(game.terrain.solid(target.x, start + 23))
+  game.current.credits = 3
+  game.aim(28, 70)
+  assert.ok(game.commit('burrow'))
+  resolve(game)
+  assert.equal(game.terrain.solid(target.x, start + 23), false)
+  assert.ok(target.y - start > 35)
+  assert.ok(game.events.some(e => e.type === 'fall' && e.side === 1))
+  assert.equal(game.cannons[0].y, game.terrain.starts[0].y)
+})
+
+test('the CPU can recall each side’s last landing through defensive turns', () => {
+  const game = new Duel(42)
+  game.commit('basic')
+  resolve(game)
+  const first = game.lastImpacts[0]
+  assert.ok(first)
+  game.commit('basic')
+  resolve(game)
+  assert.ok(game.lastImpacts[1])
+  assert.equal(game.lastImpacts[0], first)
+  assert.ok(game.commit('shield'))
+  resolve(game)
+  assert.equal(game.lastImpacts[0], first)
+  game.events.length = 0
+  assert.ok(game.commit('split'))
+  resolve(game)
+  const bursts = game.events.filter(e => e.type === 'burst')
+  assert.ok(bursts.length > 1)
+  const last = bursts.at(-1)!
+  assert.deepEqual(game.lastImpacts[1], { x: last.x, y: last.y })
+  miss(game)
+  assert.equal(game.lastImpacts[0], null)
+  assert.ok(game.lastImpacts[1])
+  assert.deepEqual(game.rematch().lastImpacts, [null, null])
+})
+
+test('CPU plans legal moves against the current field without spending credits during planning', () => {
+  const random = seededRandom(7741)
+  const actions = new Set<Action>()
+  for (let seed = 0; seed < 18; seed++) {
+    const game = new Duel(seed, 1, 'cpu')
+    assert.equal(game.cpuTurn, true)
+    let turns = 0
+    while (game.phase !== 'finished') {
+      const before = { ...game.current }
+      const revision = game.terrain.revision
+      const move = chooseCpuMove(game, random)
+      assert.deepEqual(game.current, before)
+      assert.equal(game.terrain.revision, revision)
+      game.aim(move.angle, move.power)
+      assert.ok(game.commit(move.action, move.wallX))
+      actions.add(move.action)
+      resolve(game)
+      assert.ok(++turns <= 24)
+    }
+    assert.equal(game.restart().mode, 'cpu')
+    assert.equal(game.rematch().cpuTurn, false)
+  }
+  assert.deepEqual([...actions].sort(), ['basic', 'burrow', 'shield', 'split', 'wall'])
 })

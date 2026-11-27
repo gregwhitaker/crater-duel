@@ -1,18 +1,25 @@
 import { DEFAULT_SEED, HEIGHT, STARTING_RIDGE, WIDTH, WALL_HALF, WALL_HEIGHT, clamp, type Cannon, type Point } from './rules.ts'
 
 // Fraction of the gap between starting ledges, then depth below the line joining them.
-// Two open valleys, one broad knoll, and a pair of low rolling hills.
 const valleys = [
-  [[0.12, 20], [0.22, 29], [0.44, 30], [0.67, 28], [0.82, 27], [0.93, 12]],
-  [[0.05, 10], [0.10, 13], [0.17, 27], [0.24, 32], [0.33, 47], [0.49, 52], [0.64, 48], [0.74, 35], [0.84, 27], [0.94, 10]],
-  [[0.12, 22], [0.25, 42], [0.36, 38], [0.49, 17], [0.57, 12], [0.66, 20], [0.76, 35], [0.85, 32], [0.94, 11]],
-  [[0.10, 26], [0.16, 35], [0.24, 29], [0.32, 12], [0.39, 15], [0.49, 36], [0.57, 39], [0.65, 24], [0.73, 13], [0.80, 17], [0.88, 31], [0.94, 17]],
+  { kind: 'open', profile: [[0.12, 20], [0.22, 29], [0.44, 30], [0.67, 28], [0.82, 27], [0.93, 12]] },
+  { kind: 'open', profile: [[0.05, 10], [0.10, 13], [0.17, 27], [0.24, 32], [0.33, 47], [0.49, 52], [0.64, 48], [0.74, 35], [0.84, 27], [0.94, 10]] },
+  { kind: 'open', profile: [[0.12, 22], [0.25, 42], [0.36, 38], [0.49, 17], [0.57, 12], [0.66, 20], [0.76, 35], [0.85, 32], [0.94, 11]] },
+  { kind: 'open', profile: [[0.10, 26], [0.16, 35], [0.24, 29], [0.32, 12], [0.39, 15], [0.49, 36], [0.57, 39], [0.65, 24], [0.73, 13], [0.80, 17], [0.88, 31], [0.94, 17]] },
+  { kind: 'ridge', profile: [[0.12, 30], [0.23, 28], [0.34, -7], [0.41, -42], [0.48, -99], [0.53, -109], [0.60, -47], [0.69, -20], [0.78, 27], [0.91, 18]] },
+  { kind: 'shelves', profile: [[0.07, 34], [0.18, 42], [0.31, 23], [0.45, 48], [0.60, 51], [0.73, 21], [0.84, 45], [0.93, 33]] },
 ] as const
 const valleyIndex = (seed: number) => (seed >>> 0) % valleys.length
 
 export function freshTerrainSeed(previous?: number) {
   const [roll] = crypto.getRandomValues(new Uint32Array(1))
-  return previous !== undefined && valleyIndex(roll) === valleyIndex(previous) ? (roll + 1) >>> 0 : roll
+  if (previous === undefined) return roll
+  const lastKind = valleys[valleyIndex(previous)].kind
+  // Walking either way also guarantees a new layout when the random draw repeats.
+  const step = (roll & 0x100) === 0 ? 1 : -1
+  let seed = roll
+  while (valleys[valleyIndex(seed)].kind === lastKind) seed = (seed + step) >>> 0
+  return seed
 }
 
 export function seededRandom(seed: number) {
@@ -30,9 +37,12 @@ export class Terrain {
   cells = new Uint8Array(WIDTH * HEIGHT)
   originalSurface = new Int16Array(WIDTH)
   readonly starts: [Point, Point]
+  readonly kind: (typeof valleys)[number]['kind']
   revision = 0
 
   constructor(seed: number) {
+    const valley = valleys[valleyIndex(seed)]
+    this.kind = valley.kind
     const random = seededRandom(seed)
     const shape = seededRandom(seed ^ 0x63d83591)
     const ledge = (right: boolean): Point => {
@@ -48,7 +58,7 @@ export class Terrain {
     const depth = 0.87 + shape() * 0.25
     const profile = [[0, left.y + 16], [left.x - 42, left.y + 4], [left.x - 25, left.y + 7],
       [left.x - 14, left.y], [left.x + 14, left.y], [leftEdge, left.y + 1]]
-    for (const [position, offset] of valleys[valleyIndex(seed)]) {
+    for (const [position, offset] of valley.profile) {
       const t = position + (shape() - 0.5) * 0.026
       const grade = left.y + (right.y - left.y) * t
       profile.push([Math.round(leftEdge + (rightEdge - leftEdge) * t), grade + offset * depth + shape() * 4 - 2])
@@ -68,6 +78,23 @@ export class Terrain {
       const height = clamp(Math.round(y0 + (y1 - y0) * slope + (onLedge ? 0 : jitter)), 1, HEIGHT - 8)
       this.originalSurface[x] = height
       for (let y = height; y < HEIGHT; y++) this.cells[y * WIDTH + x] = 1
+    }
+    if (valley.kind === 'shelves') this.starts.forEach(start => this.cutShelf(start))
+  }
+
+  private cutShelf(start: Point) {
+    // Two gaps isolate the ledge. The narrow stem carries the entire cap.
+    for (let dx = -37; dx <= 37; dx++) {
+      const x = start.x + dx
+      const distance = Math.abs(dx)
+      const surface = this.originalSurface[x]
+      const floor = start.y + 46 - Math.max(0, distance - 27)
+      const lip = distance <= 23 ? 13 - Math.floor(distance / 4) : 0
+      for (let y = surface + lip; y < floor; y++) {
+        const stem = 5 + Math.floor(Math.max(0, y - start.y - 26) / 4)
+        if (distance > stem) this.cells[y * WIDTH + x] = 0
+      }
+      this.originalSurface[x] = this.surface(x)
     }
   }
 

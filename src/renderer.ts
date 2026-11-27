@@ -1,5 +1,5 @@
 import { TEAM, drawCannon } from './art.ts'
-import { GRAVITY, HEIGHT, WALL_HALF, WIDTH, launch, type Action } from './game/rules.ts'
+import { HEIGHT, WALL_HALF, WIDTH, flightPoint, launch, type Action } from './game/rules.ts'
 import type { Duel, GameEvent } from './game/duel.ts'
 import { seededRandom, type Terrain, type WallSite } from './game/terrain.ts'
 
@@ -254,9 +254,9 @@ export class Renderer {
     const { ctx, game } = this
     const p = launch(game.current)
     for (let i = 1; i <= 7; i++) {
-      const time = i * 0.038
-      const x = Math.round(p.x + p.vx * time + game.windAcceleration * time * time / 2)
-      const y = Math.round(p.y + p.vy * time + GRAVITY * time * time / 2)
+      const point = flightPoint(p, game.windAcceleration, i * 0.038)
+      const x = Math.round(point.x)
+      const y = Math.round(point.y)
       if (game.terrain.solid(x, y)) break
       const size = i < 5 ? 2 : 1
       ctx.fillStyle = '#40304488'

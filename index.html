@@ -4,12 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#19161f" />
-    <meta name="description" content="A local two-player artillery game set across rotating pixel-art landscapes. Aim, fire, and reshape the battlefield." />
+    <meta name="description" content="Challenge the CPU or a friend in a turn-based artillery duel across destructible pixel-art landscapes." />
     <link rel="icon" href="data:," />
     <title>Crater Duel</title>
   </head>
   <body>
-    <main id="game" class="cabinet">
+    <main id="game" class="cabinet" data-startup>
       <header class="masthead">
         <div class="brand">
           <canvas class="brand-bomb pixel-art" data-art="bomb" aria-hidden="true"></canvas>
@@ -29,13 +29,18 @@
           <div class="match-status">
             <strong id="turn-label" class="turn-badge">Player 1’s turn</strong>
             <div class="round" aria-label="Round counter"><span class="round-label">Round</span> <strong id="round-number">01</strong><span class="round-limit"> / 12</span></div>
+            <div id="series-score" class="series-score" role="img" aria-label="Series score">
+              <span>Series</span><b id="wins-0">0</b><span>–</span><b id="wins-1">0</b><span id="series-draws" hidden></span>
+            </div>
           </div>
           <div id="player-1" class="player coral" role="group" aria-labelledby="player-name-1"></div>
         </div>
         <div id="arena" class="arena-view">
-          <img id="backdrop" alt="" />
-          <canvas id="field" aria-label="Battlefield" aria-description="Player 1 starts on the left hill and Player 2 on the right. Use the controls below to take your turn."></canvas>
-          <span id="cannon-turn" class="cannon-turn" aria-hidden="true" hidden></span>
+          <div class="arena-world">
+            <img id="backdrop" alt="" />
+            <canvas id="field" aria-label="Battlefield" aria-description="The cannons start on opposite hills. Use the controls below to take your turn."></canvas>
+            <span id="cannon-turn" class="cannon-turn" aria-hidden="true" hidden></span>
+          </div>
           <div id="turn-notice" aria-hidden="true"></div>
           <div id="stage-overlay" class="stage-overlay" hidden>
             <div class="turn-card">
@@ -93,7 +98,7 @@
 
       <dialog id="help-dialog" aria-labelledby="help-title">
         <div class="dialog-heading"><h2 id="help-title">How to play</h2><button type="button" class="close" data-close aria-label="Close help">×</button></div>
-        <p>Share one device and take one turn each per round. Bring the other cannon to zero HP, or finish round 12 with more HP.</p>
+        <p>Choose Play vs CPU to command the left cannon against the computer, or Two players to share a device. Bring the other cannon to zero HP, or finish round 12 with more HP. The series score tracks wins and draws for each mode in this tab.</p>
         <h3>Your turn</h3>
         <p>Pick one action. Use Up and Down for angle, Left and Right for power, then press Space to fire. You can also tap or drag either slider. A defense uses your whole turn. The next player takes over automatically when the ground settles.</p>
         <p>The wind arrow points where shells drift. Strength ranges from 1 to 3. The wind changes after both players take a turn.</p>
@@ -101,7 +106,7 @@
         <p>Both players earn one credit each round. Saved credits carry over. Pay for a special shot or defense when you use it.</p>
         <div id="help-loadout"></div>
         <h3>Terrain &amp; damage</h3>
-        <p>Blasts can hurt either cannon. Losing your footing can cause fall damage. Falling out is a knockout. Equal HP at the round limit or a double knockout ends in a draw.</p>
+        <p>High ridges block low shots. Rock shelves rest on narrow supports that a burrow shot can break. Blasts can hurt either cannon. A long fall costs HP, and falling out is a knockout. Equal HP at the round limit or a double knockout ends in a draw.</p>
         <div class="dialog-actions"><button type="button" class="primary-button" data-close>Got it</button></div>
       </dialog>
       <dialog id="settings-dialog" aria-labelledby="settings-title">
@@ -110,10 +115,20 @@
         <label class="setting"><span>Screen shake</span><input id="shake-setting" type="checkbox" role="switch" /></label>
         <div class="dialog-actions"><button type="button" class="primary-button" data-close>Done</button></div>
       </dialog>
-      <dialog id="restart-dialog" aria-labelledby="restart-title">
-        <div class="dialog-heading"><h2 id="restart-title">Restart this match?</h2><button type="button" class="close" data-close aria-label="Close prompt">×</button></div>
-        <p>Generate a new landscape and start round 1 with full health for both players.</p>
-        <div class="dialog-actions"><button type="button" class="secondary-button" data-close>Keep playing</button><button id="confirm-restart" type="button" class="primary-button">Restart match</button></div>
+      <dialog id="mode-dialog" aria-labelledby="mode-title">
+        <div class="dialog-heading"><h2 id="mode-title" tabindex="-1" autofocus>Choose your opponent</h2></div>
+        <p id="restart-note" hidden>Choosing an opponent starts a fresh match.</p>
+        <div class="opponent-choices">
+          <button id="mode-local" type="button" aria-labelledby="local-label" aria-describedby="local-detail">
+            <canvas data-art="avatar1" class="pixel-art" aria-hidden="true"></canvas>
+            <span><strong id="local-label">Two players</strong><small id="local-detail">Take turns on this device.</small></span>
+          </button>
+          <button id="mode-cpu" type="button" aria-labelledby="cpu-label" aria-describedby="cpu-detail">
+            <canvas data-art="cpu" class="pixel-art" aria-hidden="true"></canvas>
+            <span><strong id="cpu-label">Play vs CPU</strong><small id="cpu-detail">You control the left cannon.</small></span>
+          </button>
+        </div>
+        <div id="mode-cancel" class="dialog-actions" hidden><button type="button" class="secondary-button" data-close>Keep playing</button></div>
       </dialog>
     </main>
     <script type="module" src="/src/main.ts"></script>

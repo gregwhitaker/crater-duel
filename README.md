@@ -1,6 +1,6 @@
 # Crater Duel
 
-A local two-player artillery game built with TypeScript and Canvas 2D. Share a keyboard or touchscreen and take turns firing across a destructible valley. Shots carve craters, and a long fall can damage either cannon.
+A turn-based artillery game built with TypeScript and Canvas 2D. When the game opens, choose **Two players** to share a keyboard or touchscreen, or **Play vs CPU** for a solo duel from the left hill. Shots carve craters, and a long fall can damage either cannon.
 
 [Play Crater Duel in your browser](https://gregwhitaker.github.io/crater-duel/)
 
@@ -20,9 +20,11 @@ Pick one action per turn by clicking its card or pressing its number. Both playe
 | 4 | Shield | 2 | Blocks one enemy blast until your next turn. Falls can still hurt you. |
 | 5 | Dirt wall | 2 | Builds destructible cover on supported ground near your cannon. |
 
-The wind arrow points where shells drift. Strength ranges from 1 to 3, and ↔ marks calm air. The wind changes after both players take a turn. When the ground settles, the next player takes over with their own aim settings.
+The wind arrow points where shells drift. Strength ranges from 1 to 3, and ↔ marks calm air. The wind changes after both players take a turn. Each player keeps their aim settings.
 
-Each match generates a fresh valley. **Restart match** keeps the opening player, and **Play rematch** gives the other player the first turn. The four AI-generated backdrops rotate in random order, visiting Copper Canyon, Aurora Fjord, Ember Caldera, and Sporewood Basin once per shuffle.
+Each match generates a fresh valley. Some have a central ridge that blocks low shots, or rock shelves whose narrow supports can collapse. The four AI-generated backdrops rotate in random order, visiting Copper Canyon, Aurora Fjord, Ember Caldera, and Sporewood Basin once per shuffle.
+
+**Play rematch** keeps the same opponent and gives the other player the first turn. **Restart match** lets you choose an opponent again. Choosing the current mode keeps the opening player. Completed matches count toward the series score. Solo and two-player series have separate wins and draws, which stay with the browser tab across rematches and reloads.
 
 ## Controls
 

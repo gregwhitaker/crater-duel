@@ -39,6 +39,10 @@ button, input { -webkit-user-select: none; user-select: none; }
 .masthead, .brand, .utilities, .help-button, .deck-heading, .deck-heading h2, .balance, .wind,
 .dial-label, .dial-label label, .dial-input, .game-footer, .key-hints, .key-hints > span, .game-footer button { display: flex; align-items: center; }
 .masthead { justify-content: space-between; gap: 16px; margin-bottom: 15px; }
+.series-score { display: flex; align-items: center; gap: 4px; color: #beb2c1; font: 400 .65rem/1.2 var(--mono); white-space: nowrap; }
+.series-score > span:first-child { margin-right: 3px; }
+#wins-0 { color: var(--mint); }
+#wins-1 { color: var(--coral); }
 .brand { gap: 10px; min-width: 0; }
 .brand-bomb { width: 50px; height: 50px; filter: drop-shadow(0 3px 0 #100e15); }
 .brand h1 { display: flex; margin: 0; }
@@ -87,7 +91,9 @@ button, input { -webkit-user-select: none; user-select: none; }
 .round-label { text-transform: uppercase; letter-spacing: .1em; }
 .round strong { color: #eee6e6; }
 .round-limit { color: #b1a6b8; }
-.arena-view { position: relative; width: 100%; min-height: 0; overflow: hidden; isolation: isolate; background: #302c3e; border-block: 1px solid #493746; }
+.arena-view { position: relative; width: 100%; min-height: 0; overflow: hidden; isolation: isolate; background: #28232e; border-block: 1px solid #493746; container-type: size; display: grid; place-items: center; }
+.arena-view::before { content: ''; position: absolute; inset: -16px; background: var(--scene) center / cover; filter: blur(10px) saturate(.65) brightness(.36); }
+.arena-world { position: relative; width: min(100%, 208.333333cqh); aspect-ratio: 25 / 12; overflow: hidden; box-shadow: 0 0 0 1px #17131b, 0 0 22px #100d155c; }
 #backdrop, #field { position: absolute; inset: 0; width: 100%; height: 100%; }
 #backdrop { object-fit: cover; }
 #field { image-rendering: pixelated; }
@@ -175,6 +181,20 @@ input[type='range']::-moz-range-thumb { width: 7px; height: 14px; border: 2px so
 .turn-card .primary-button { min-width: 118px; }
 dialog { width: min(450px, calc(100% - 28px)); max-height: min(82vh, 690px); overflow: auto; color: #f7eae3; padding: 22px; background: #29232f; }
 dialog::backdrop { background: #0f0c16ba; }
+.cabinet[data-startup] { isolation: isolate; }
+.cabinet[data-startup]::before { content: ''; position: fixed; z-index: -1; inset: 0; background: linear-gradient(#18131e66, #18131e22 40%, #18131e88), var(--scene) var(--scene-focus) center / cover; }
+.cabinet[data-startup] :is(.utilities, .battle-console, .control-deck, .game-footer) { visibility: hidden; }
+.cabinet[data-startup] #mode-dialog::backdrop { background: #17142055; }
+#mode-dialog { width: min(386px, calc(100% - 28px)); }
+#mode-title:focus { outline: none; }
+.opponent-choices { display: grid; gap: 9px; }
+.opponent-choices button { --accent: var(--coral); display: flex; align-items: center; gap: 12px; padding: 10px 13px; text-align: left; border: 1px solid #594b60; border-radius: 5px; background: #332d39; }
+.opponent-choices #mode-cpu { --accent: var(--mint); }
+.opponent-choices button:hover, .opponent-choices button:focus-visible { border-color: var(--accent); background: #3a3340; }
+.opponent-choices canvas { width: 42px; height: 42px; flex: none; }
+.opponent-choices strong, .opponent-choices small { display: block; }
+.opponent-choices strong { color: var(--accent); font-size: 1.12rem; }
+.opponent-choices small { margin-top: 2px; color: #d2c5d3; font-size: .9rem; }
 .dialog-heading, .dialog-actions, .setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dialog-heading { margin-bottom: 12px; }
 .dialog-heading h2 { font: 700 1.65rem/1.1 Barlow, sans-serif; margin: 0; }
@@ -332,30 +352,49 @@ dialog h3 { margin: 19px 0 6px; font: 700 .78rem var(--mono); letter-spacing: .0
   .game-footer { min-height: 24px; }
   .dial-input { margin-top: 2px; }
 }
+@media (max-height: 680px) and (max-width: 580px) {
+  .masthead { margin-bottom: 4px; }
+  .aim-controls .dial { padding: 4px 7px 0; }
+  .action-art { width: 23px; height: 23px; }
+  .controls-row { margin-top: 5px; gap: 5px; }
+  .fire-button { min-height: 42px; }
+  #turn-notice > span { font-size: 1.05rem; }
+}
 @media (max-height: 490px) and (min-width: 581px) {
-  .cabinet { width: calc(100% - 14px); }
+  .cabinet { width: calc(100% - 14px); grid-template-columns: minmax(0, 1fr) clamp(195px, 30vw, 305px); grid-template-rows: auto minmax(0, 1fr) auto; column-gap: 7px; }
+  .masthead, .game-footer { grid-column: 1 / -1; }
+  .battle-console { grid-column: 1; grid-row: 2; }
   .masthead { margin-bottom: 3px; }
   .brand-bomb { width: 27px; height: 27px; }
   #wordmark { width: 165px; }
   .utilities button { height: 28px; min-height: 28px; }
-  .scoreboard { min-height: 37px; --pad-y: 3px; }
+  .scoreboard { min-height: 37px; --pad-y: 3px; --pad-x: 7px; gap: 4px; }
+  .player, .player-line { gap: 4px; }
+  .player-details { width: auto; min-width: 0; flex: 1; max-width: 150px; }
+  .wallet::before { display: none; }
   .match-status { gap: 2px; }
   .turn-badge { padding-block: 2px; font-size: .93rem; }
   .round { font-size: .57rem; }
   .avatar, .avatar canvas { width: 27px; height: 27px; }
-  .player-name { font-size: .94rem; }
+  .player-name { font-size: .88rem; white-space: nowrap; }
   .hp-line { margin-top: 3px; }
-  .control-deck { margin-top: 4px; padding: 5px 8px; }
+  .control-deck { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; justify-content: center; margin: 0; padding: 5px 7px; min-width: 0; }
   .deck-heading { display: none; }
-  .action-card { flex-direction: row; min-height: 34px; padding: 2px 4px; }
+  .loadout { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
+  .action-card { flex-direction: row; justify-content: flex-start; gap: 3px; min-height: 32px; padding: 2px 3px; }
+  .action-card:last-child { grid-column: 1 / -1; }
   .action-copy { align-items: flex-start; gap: 2px; }
-  .action-title { font-size: .81rem; }
-  .action-art { width: 25px; height: 25px; }
+  .action-title { font-size: .74rem; }
+  .action-art { width: 19px; height: 19px; }
   .price { font-size: .60rem; }
-  .aim-controls .dial { padding: 3px 7px; }
+  .price-long { display: none; }
+  .price-short { display: inline; }
+  .controls-row, .aim-controls, .defense-controls { grid-template-columns: 1fr; gap: 4px; }
+  .controls-row { margin-top: 5px; }
+  .aim-controls .dial { padding: 2px 6px 0; }
   .dial-input button { width: 28px; min-width: 28px; height: 23px; min-height: 23px; }
   .dial input[type='range'] { height: 25px; }
-  .fire-button { min-height: 39px; }
+  .fire-button { min-height: 34px; }
   .game-footer { min-height: 19px; }
   .game-footer button { padding-block: 1px; }
   .turn-strip { min-height: 23px; padding-block: 2px; }

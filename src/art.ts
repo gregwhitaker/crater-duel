@@ -88,6 +88,15 @@ export function icon(ctx: Ink, name: string) {
     case 'shield': stamp(ctx, shieldArt, { X: outline, H: '#c3f9e7', L: '#77d7c7', M: '#52a9ac', D: '#397885', S: '#305564' }, 3, 3); break
     case 'wall': stamp(ctx, wallArt, { X: '#493140', H: '#ffd199', A: '#eaa16e', B: '#bf765d', C: '#985650' }, 1, 6); break
     case 'bomb': stamp(ctx, bombArt, { ...metal, k: '#332536', h: '#f9c895', a: '#ffd58b', b: '#fb985d', r: '#f18864', d: '#c15f52', s: '#974453' }); break
+    case 'cpu':
+      stamp(ctx, [
+        '  XXXXXXXXXXXX  ', ' XHHHHHHHHHHLGX ', ' XHLLLLLLLLLLGX ',
+        ' XHLXXXXXXXXLGX ', 'XXHLXDDDDDDXLGXX', 'XGHLXDHDDHDXLGGX',
+        'XGHLXDHDDHDXLGGX', 'XXHLXDDDDDDXLGXX', ' XHLXXXXXXXXLGX ',
+        ' XHLLLLLLLLLLGX ', ' XGGGXXXXXGGGGX ', '  XXXXXXXXXXXX  ',
+        '     XGGGX      ', '   XXHHLLLXX    ', '  XGGGGGGGGGX   ', '   XXXXXXXXX    ',
+      ], { X: outline, H: '#ccffe4', L: '#82dac6', G: '#438f90', D: '#304450' }, 4, 4)
+      break
     case 'coin': stamp(ctx, ['  XXXX  ', ' XHAAAX ', 'XHAHBBCX', 'XHAHBBCX', 'XHAHBBCX', 'XHAHBBCX', ' XABB CX', '  XXXX  '], { ...metal, X: '#9d673f', H: '#ffe7a0', A: '#fbd17c', B: '#efb363', C: '#ca8a4e' }, 0, 0); break
     default: interfaceIcon(ctx, name)
   }

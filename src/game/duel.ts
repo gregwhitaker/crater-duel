@@ -1,7 +1,7 @@
 import {
   ACTIONS, ANGLE_MAX, ANGLE_MIN, DEFAULT_SEED, GRAVITY, HEIGHT, LAST_ROUND, MAX_WIND, POWER_MAX,
   POWER_MIN, STEP, WIDTH, clamp, direction, hitBody, launch, opponent, playerName,
-  type Action, type Cannon, type Phase, type Point, type Side,
+  type Action, type Cannon, type GameMode, type Phase, type Point, type Side,
 } from './rules.ts'
 import { Terrain, freshTerrainSeed, seededRandom, type WallSite } from './terrain.ts'
 
@@ -32,6 +32,7 @@ const blastStats = {
 export class Duel {
   readonly seed: number
   readonly opener: Side
+  readonly mode: GameMode
   terrain: Terrain
   cannons: [Cannon, Cannon]
   active: Side
@@ -43,6 +44,7 @@ export class Duel {
   events: GameEvent[] = []
   outcome: Outcome | null = null
   lastReport = ''
+  lastImpacts: [Point | null, Point | null] = [null, null]
   private readonly windRandom: () => number
   private action: Action = 'basic'
   private turnDamage = [0, 0]
@@ -54,8 +56,9 @@ export class Duel {
   private settleTime = 0
   private hitStop = 0
 
-  constructor(seed = DEFAULT_SEED, opener: Side = 0) {
+  constructor(seed = DEFAULT_SEED, opener: Side = 0, mode: GameMode = 'local') {
     this.seed = seed
+    this.mode = mode
     this.opener = this.active = opener
     this.terrain = new Terrain(seed)
     this.windRandom = seededRandom(seed ^ 0x85ebca6b)
@@ -67,6 +70,7 @@ export class Duel {
   }
 
   get current() { return this.cannons[this.active] }
+  get cpuTurn() { return this.mode === 'cpu' && this.active === 1 }
   get windAcceleration() { return this.wind * 2.4 }
 
   aim(angle: number, power: number) {
@@ -100,6 +104,7 @@ export class Duel {
       this.emit('defense', site?.x ?? this.current.x, site?.top ?? this.current.y - 11, this.active, action === 'shield' ? 1 : 2)
       this.startSettling()
     } else {
+      this.lastImpacts[this.active] = null
       const shot = launch(this.current)
       this.shells.push({ ...shot, kind: action, owner: this.active, age: 0, drillLeft: null, nextCut: 0 })
       this.emit('fire', shot.x, shot.y, this.active, 1)
@@ -108,8 +113,8 @@ export class Duel {
     return true
   }
 
-  restart() { return new Duel(freshTerrainSeed(this.seed), this.opener) }
-  rematch() { return new Duel(freshTerrainSeed(this.seed), opponent(this.opener)) }
+  restart() { return new Duel(freshTerrainSeed(this.seed), this.opener, this.mode) }
+  rematch() { return new Duel(freshTerrainSeed(this.seed), opponent(this.opener), this.mode) }
 
   private emit(type: GameEvent['type'], x: number, y: number, side: Side, size: number) {
     this.events.push({ type, x, y, side, size })
@@ -185,6 +190,7 @@ export class Duel {
   private explode(shell: Shell, direct?: Side) {
     const stats = blastStats[shell.kind]
     this.impacts++
+    this.lastImpacts[shell.owner] = { x: shell.x, y: shell.y }
     this.terrain.carve(shell.x, shell.y, stats.crater)
     this.emit('burst', shell.x, shell.y, shell.owner, stats.crater)
     for (const cannon of this.cannons) {
@@ -248,10 +254,15 @@ export class Duel {
       const damage = this.turnDamage[c.id]
       if (damage) {
         const fall = this.fallDamage[c.id]
-        messages.push(`${playerName(c.id)} lost ${damage} HP${fall ? ` (${fall} from falling)` : ''}.`)
+        messages.push(`${playerName(c.id, this.mode)} lost ${damage} HP${fall ? ` (${fall} from falling)` : ''}.`)
       }
     }
-    return messages.join(' ') || (this.impacts ? 'Terrain hit. A new crater opens.' : 'Shot missed the arena.')
+    if (messages.length) return messages.join(' ')
+    const impact = this.lastImpacts[this.active]
+    if (!impact) return 'Shot missed the arena.'
+    const gap = (this.cannons[opponent(this.active)].x - impact.x) * direction(this.active)
+    if (Math.abs(gap) <= 10) return 'Shot landed beneath the target.'
+    return gap > 0 ? 'Shot landed short.' : 'Shot went long.'
   }
 
   private finishTurn() {
