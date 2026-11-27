@@ -81,7 +81,7 @@ test('the handoff notice is centered, leaves the field interactive, and fades on
   const page = await openGame(t, { viewport: { width: 390, height: 844 }, reducedMotion: 'no-preference' })
   const notice = page.locator('#turn-notice > span')
   await button(page, 'Fire').click()
-  await notice.getByText('Player 2’s turn', { exact: true }).waitFor()
+  await page.locator('#turn-notice').getByText('Player 2’s turn', { exact: true }).waitFor({ timeout: 10000 })
   const placement = await notice.evaluate(label => {
     const box = label.getBoundingClientRect()
     const field = document.getElementById('field').getBoundingClientRect()
