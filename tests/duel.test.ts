@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Duel } from '../src/game/duel.ts'
-import { DEFAULT_SEED, HEIGHT, STARTING_RIDGE, STEP, WIDTH, type Action, type Side } from '../src/game/rules.ts'
+import { DEFAULT_SEED, HEIGHT, LAST_ROUND, MAX_WIND, STARTING_RIDGE, STEP, WIDTH, type Action, type Side } from '../src/game/rules.ts'
 
 function resolve(game: Duel) {
   let ticks = 0
@@ -25,18 +25,87 @@ function savedCredits(opener: Side, rounds = 2) {
   return game
 }
 
-test('the seeded map is symmetric and both openers get equal starting resources', () => {
+test('a seed reproduces the terrain and starting positions regardless of the opener', () => {
   const a = new Duel()
   const b = new Duel(DEFAULT_SEED, 1)
   assert.deepEqual(a.terrain.cells, b.terrain.cells)
   const newMap = new Duel(42)
-  assert.deepEqual(newMap.terrain.cells, new Duel(42).terrain.cells)
+  const otherOpener = new Duel(42, 1)
+  assert.deepEqual(newMap.terrain.cells, otherOpener.terrain.cells)
+  assert.deepEqual(newMap.cannons, otherOpener.cannons)
   const altered = a.terrain.originalSurface.filter((y, x) => Math.abs(y - newMap.terrain.originalSurface[x]) > 5)
   assert.ok(altered.length > WIDTH / 4, 'a fresh seed must change the hills, not just surface noise')
-  for (let x = 0; x < WIDTH / 2; x++) assert.equal(newMap.terrain.surface(x), newMap.terrain.surface(WIDTH - 1 - x))
-  for (let x = 0; x < WIDTH / 2; x++) assert.equal(a.terrain.surface(x), a.terrain.surface(WIDTH - 1 - x))
+  assert.notEqual(newMap.cannons[0].x, WIDTH - 1 - newMap.cannons[1].x)
+  assert.notEqual(newMap.cannons[0].y, newMap.cannons[1].y)
   assert.deepEqual(a.cannons.map(c => [c.hp, c.credits, c.y]), [[100, 1, STARTING_RIDGE], [100, 1, STARTING_RIDGE]])
   assert.equal(b.active, 1)
+})
+
+test('either side can start higher, with flat ledges and open air over the valley', () => {
+  const heightDifferences: number[] = []
+  for (const seed of [0, 1, 2, 3, 42, DEFAULT_SEED, 0xffffffff]) {
+    const game = new Duel(seed)
+    const [left, right] = game.cannons
+    heightDifferences.push(left.y - right.y)
+    for (const cannon of game.cannons) {
+      for (let x = cannon.x - 10; x <= cannon.x + 10; x++) assert.equal(game.terrain.surface(x), cannon.y)
+    }
+    for (let x = left.x; x <= right.x; x++) {
+      const grade = left.y + (right.y - left.y) * (x - left.x) / (right.x - left.x)
+      assert.ok(game.terrain.originalSurface[x] >= grade - 4)
+    }
+  }
+  assert.ok(Math.min(...heightDifferences) < 0 && Math.max(...heightDifferences) > 0)
+})
+
+test('rolling valleys can have one broad knoll or two low hills', () => {
+  for (const [seed, hills] of [[2, [[0.25, 0.56, 0.76]]], [3, [[0.16, 0.32, 0.49], [0.57, 0.73, 0.88]]]] as const) {
+    const game = new Duel(seed)
+    const [left, right] = game.cannons
+    const surfaceAt = (t: number) => game.terrain.surface(left.x + 27 + (right.x - left.x - 54) * t)
+    for (const [before, crest, after] of hills) {
+      const floor = Math.min(surfaceAt(before), surfaceAt(after))
+      for (const t of [crest - 0.025, crest, crest + 0.025]) assert.ok(surfaceAt(t) < floor - 9)
+    }
+  }
+})
+
+test('both turns share one wind and every new round gets a different seeded wind', () => {
+  function play(opener: Side) {
+    const game = new Duel(42, opener)
+    const winds = []
+    for (let round = 1; round <= LAST_ROUND; round++) {
+      assert.equal(game.round, round)
+      const wind = game.wind
+      winds.push(wind)
+      assert.ok(Number.isInteger(wind) && Math.abs(wind) <= MAX_WIND)
+      miss(game)
+      assert.equal(game.wind, wind)
+      miss(game)
+      if (round < LAST_ROUND) assert.notEqual(game.wind, wind)
+      else assert.equal(game.wind, wind)
+    }
+    return winds
+  }
+  const winds = play(0)
+  assert.deepEqual(winds, play(1))
+  assert.ok(winds.includes(0) && Math.min(...winds) < 0 && Math.max(...winds) > 0)
+})
+
+test('wind pushes airborne shells in the same world direction for either shooter', () => {
+  for (const side of [0, 1] as const) {
+    for (const strength of [-MAX_WIND, 0, MAX_WIND]) {
+      const game = new Duel(DEFAULT_SEED, side)
+      game.wind = strength
+      game.commit('basic')
+      const { x, vx } = game.shells[0]
+      for (let i = 0; i < 120; i++) game.step()
+      const drift = game.shells[0].x - (x + vx)
+      if (strength === 0) assert.ok(Math.abs(drift) < 1e-8)
+      else assert.ok(drift * Math.sign(strength) > 3)
+      assert.ok(Math.abs(drift - game.windAcceleration / 2) < 1e-8)
+    }
+  }
 })
 
 test('identical shots give identical impact, damage, settling and terrain across frame cadences', () => {
@@ -171,7 +240,7 @@ function attack(defense: 'wall' | 'shield' | null, shot: Action) {
     resolve(game)
   }
   game.events.length = 0
-  game.aim(30, 82)
+  game.aim(30, 83)
   assert.ok(game.commit(shot))
   resolve(game)
   return game
@@ -218,7 +287,7 @@ test('a shield expires at its owner’s next turn or on the first damaging fragm
   resolve(group)
   group.commit('split')
   Object.assign(group.shells[0], { x: group.cannons[1].x - 11, y: group.cannons[1].y - 5, vx: 200, vy: 0, kind: 'fragment' })
-  group.shells.push({ ...group.shells[0], id: 87 })
+  group.shells.push({ ...group.shells[0] })
   resolve(group)
   assert.equal(group.events.filter(e => e.type === 'break').length, 1)
   assert.ok(group.events.some(e => e.type === 'damage' && e.side === 1))
@@ -271,7 +340,24 @@ test('a 12-round match uses both final turns, compares HP and alternates the rem
     assert.equal(next.phase, 'aiming')
     assert.equal(next.round, 1)
     assert.deepEqual(next.cannons.map(c => [c.hp, c.credits, c.angle, c.power]), [[100, 1, 45, 65], [100, 1, 45, 65]])
-    assert.deepEqual(next.terrain.cells, new Duel().terrain.cells)
+    assert.notDeepEqual(next.terrain.originalSurface, game.terrain.originalSurface)
+    assert.deepEqual(next.terrain.cells, new Duel(next.seed).terrain.cells)
     assert.equal(next.rematch().active, 0)
+  }
+})
+
+test('a repeated random seed still gives restarts and rematches distinct valleys', t => {
+  const roll = 0xffffffff
+  t.mock.method(crypto, 'getRandomValues', (values: Uint32Array) => { values[0] = roll; return values })
+  const first = new Duel(roll, 1)
+  const restarted = first.restart()
+  const rematched = restarted.rematch()
+  assert.equal(restarted.opener, first.opener)
+  assert.equal(rematched.opener, 0)
+  for (const [before, after] of [[first, restarted], [restarted, rematched]]) {
+    const delta = after.terrain.originalSurface.map((height, x) => height - before.terrain.originalSurface[x])
+    assert.ok(Math.max(...delta) - Math.min(...delta) > 20, 'the slopes must visibly change shape')
+    for (const cannon of after.cannons) assert.equal(cannon.y, after.terrain.support(cannon.x, 0))
+    assert.deepEqual(after.terrain.cells, new Duel(after.seed).terrain.cells)
   }
 })

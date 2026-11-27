@@ -1,13 +1,12 @@
 import {
-  ACTIONS, ANGLE_MAX, ANGLE_MIN, DEFAULT_SEED, GRAVITY, HEIGHT, LAST_ROUND, POWER_MAX,
+  ACTIONS, ANGLE_MAX, ANGLE_MIN, DEFAULT_SEED, GRAVITY, HEIGHT, LAST_ROUND, MAX_WIND, POWER_MAX,
   POWER_MIN, STEP, WIDTH, clamp, direction, hitBody, launch, opponent, playerName,
   type Action, type Cannon, type Phase, type Point, type Side,
 } from './rules.ts'
-import { Terrain, type WallSite } from './terrain.ts'
+import { Terrain, freshTerrainSeed, seededRandom, type WallSite } from './terrain.ts'
 
 export type ShellType = 'basic' | 'split' | 'fragment' | 'burrow'
 export interface Shell extends Point {
-  id: number
   kind: ShellType
   owner: Side
   vx: number
@@ -38,12 +37,13 @@ export class Duel {
   active: Side
   phase: Phase = 'aiming'
   round = 1
+  wind: number
   turnInRound = 0
   shells: Shell[] = []
   events: GameEvent[] = []
   outcome: Outcome | null = null
   lastReport = ''
-  private sequence = 0
+  private readonly windRandom: () => number
   private action: Action = 'basic'
   private turnDamage = [0, 0]
   private fallDamage = [0, 0]
@@ -58,14 +58,16 @@ export class Duel {
     this.seed = seed
     this.opener = this.active = opener
     this.terrain = new Terrain(seed)
+    this.windRandom = seededRandom(seed ^ 0x85ebca6b)
+    this.wind = Math.floor(this.windRandom() * (2 * MAX_WIND + 1)) - MAX_WIND
     const cannon = (id: Side): Cannon => {
-      const x = id === 0 ? 81 : WIDTH - 1 - 81
-      return { id, x, y: this.terrain.support(x, 0), hp: 100, credits: 1, angle: 45, power: 65, shield: false }
+      return { id, ...this.terrain.starts[id], hp: 100, credits: 1, angle: 45, power: 65, shield: false }
     }
     this.cannons = [cannon(0), cannon(1)]
   }
 
   get current() { return this.cannons[this.active] }
+  get windAcceleration() { return this.wind * 2.4 }
 
   aim(angle: number, power: number) {
     if (this.phase !== 'aiming' || !Number.isFinite(angle) || !Number.isFinite(power)) return
@@ -99,14 +101,15 @@ export class Duel {
       this.startSettling()
     } else {
       const shot = launch(this.current)
-      this.shells.push({ ...shot, kind: action, owner: this.active, id: ++this.sequence, age: 0, drillLeft: null, nextCut: 0 })
+      this.shells.push({ ...shot, kind: action, owner: this.active, age: 0, drillLeft: null, nextCut: 0 })
       this.emit('fire', shot.x, shot.y, this.active, 1)
       this.phase = 'flight'
     }
     return true
   }
 
-  rematch() { return new Duel(this.seed, opponent(this.opener)) }
+  restart() { return new Duel(freshTerrainSeed(this.seed), this.opener) }
+  rematch() { return new Duel(freshTerrainSeed(this.seed), opponent(this.opener)) }
 
   private emit(type: GameEvent['type'], x: number, y: number, side: Side, size: number) {
     this.events.push({ type, x, y, side, size })
@@ -129,9 +132,13 @@ export class Duel {
       return
     }
     const drilling = shell.drillLeft !== null
-    const dx = shell.vx * STEP
+    const wind = drilling ? 0 : this.windAcceleration
+    const dx = shell.vx * STEP + wind * STEP * STEP / 2
     const dy = shell.vy * STEP + (drilling ? 0 : GRAVITY * STEP * STEP / 2)
-    if (!drilling) shell.vy += GRAVITY * STEP
+    if (!drilling) {
+      shell.vx += wind * STEP
+      shell.vy += GRAVITY * STEP
+    }
     const distance = Math.hypot(dx, dy)
     // A cell-wide wall must be hittable even at maximum speed.
     const samples = Math.max(1, Math.ceil(distance / 0.45))
@@ -170,7 +177,7 @@ export class Duel {
     if (shell.kind === 'split' && shell.vy >= 0) {
       this.emit('split', shell.x, shell.y, shell.owner, 1)
       for (const spread of [-1, 0, 1]) {
-        next.push({ ...shell, id: ++this.sequence, kind: 'fragment', vx: shell.vx * (1 + spread * 0.19), vy: 8 - spread * 3 })
+        next.push({ ...shell, kind: 'fragment', vx: shell.vx * (1 + spread * 0.19), vy: 8 - spread * 3 })
       }
     } else next.push(shell)
   }
@@ -260,6 +267,9 @@ export class Duel {
     this.turnInRound = 1 - this.turnInRound
     if (this.turnInRound === 0) {
       this.round++
+      // Draw uniformly from the six other wind settings.
+      const roll = Math.floor(this.windRandom() * (2 * MAX_WIND)) - MAX_WIND
+      this.wind = roll < this.wind ? roll : roll + 1
       for (const cannon of this.cannons) cannon.credits++
     }
     this.current.shield = false

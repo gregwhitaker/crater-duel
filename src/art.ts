@@ -13,12 +13,12 @@ function stamp(ctx: Ink, rows: string[], palette: Palette, x = 0, y = 0) {
 }
 
 export const TEAM = [
-  { light: '#c0ffdf', main: '#74dfc4', mid: '#45b5a6', dark: '#2d777e', low: '#254755' },
-  { light: '#ffe1b0', main: '#ffa37f', mid: '#ed8069', dark: '#ab5560', low: '#643f52' },
+  { light: '#c0ffdf', main: '#74dfc4', mid: '#45b5a6', dark: '#2d777e' },
+  { light: '#ffe1b0', main: '#ffa37f', mid: '#ed8069', dark: '#ab5560' },
 ]
 
 const outline = '#2a2136'
-const metal = { X: outline, H: '#fff0cd', L: '#cbd1ce', M: '#9fa8ad', D: '#62697a', S: '#454458', A: '#ffd088', B: '#e79b60', C: '#ad6555', R: '#ee856c', P: '#e6b5ce' }
+const metal = { X: outline, H: '#fff0cd', L: '#cbd1ce', M: '#9fa8ad', D: '#62697a', S: '#454458', A: '#ffd088', B: '#e79b60', C: '#ad6555', R: '#ee856c' }
 const shellArt = [
   '             XXX', '           XXHHX', '          XHAAAX', '         XHAABAX',
   '        XLHABBX ', '       XHLLHCX  ', '      XHLLLDDX  ', '     XHLLLDDX   ',
@@ -115,8 +115,6 @@ function interfaceIcon(ctx: Ink, name: string) {
       ctx.beginPath(); ctx.moveTo(14, 1); ctx.lineTo(4, 14); ctx.lineTo(10, 14); ctx.lineTo(8, 23); ctx.lineTo(20, 9); ctx.lineTo(13, 9); ctx.closePath(); ctx.fill(); break
     case 'arsenal':
       line(3, 13, 3, 19, 21, 19, 21, 13); for (const x of [5, 10, 15]) { ctx.fillRect(x, 7, 3, 8); ctx.fillRect(x + 1, 5, 1, 2) } break
-    case 'players':
-      circle(8, 8, 3); line(2, 19, 2, 16, 5, 13, 11, 13, 14, 16, 14, 19); line(15, 5, 17, 5, 19, 7, 19, 9, 17, 11); line(17, 14, 20, 14, 22, 17, 22, 19); break
     case 'sound': case 'mute':
       line(3, 9, 7, 9, 12, 5, 12, 19, 7, 15, 3, 15, 3, 9)
       if (name === 'sound') { line(16, 8, 18, 10, 18, 14, 16, 16); line(19, 5, 22, 9, 22, 15, 19, 19) }
@@ -128,14 +126,10 @@ function interfaceIcon(ctx: Ink, name: string) {
       line(2, 5, 6, 4, 10, 5, 12, 7, 14, 5, 18, 4, 22, 5, 22, 19, 18, 18, 14, 19, 12, 21, 10, 19, 6, 18, 2, 19, 2, 5); line(12, 7, 12, 20); break
     case 'expand':
       line(3, 9, 3, 3, 9, 3); line(15, 3, 21, 3, 21, 9); line(21, 15, 21, 21, 15, 21); line(9, 21, 3, 21, 3, 15); break
-    case 'wind':
-      line(2, 9, 14, 9, 16, 7, 16, 5, 14, 4, 12, 5); line(4, 13, 20, 13, 22, 11, 21, 9); line(2, 17, 13, 17, 15, 19, 14, 21, 12, 21); break
     case 'keyboard':
       ctx.strokeRect(2, 5, 20, 14); for (let x = 5; x < 21; x += 4) { ctx.fillRect(x, 8, 2, 2); ctx.fillRect(x, 12, 2, 2) } ctx.fillRect(8, 16, 8, 1); break
     case 'restart':
       line(4, 4, 4, 10, 10, 10); line(5, 9, 8, 5, 14, 4, 18, 6, 21, 10, 21, 14, 18, 18, 14, 20, 9, 19, 6, 17); break
-    case 'trophy':
-      line(7, 3, 17, 3, 17, 10, 15, 14, 12, 16, 9, 14, 7, 10, 7, 3); line(7, 5, 3, 5, 3, 9, 7, 12); line(17, 5, 21, 5, 21, 9, 17, 12); line(12, 16, 12, 20); line(7, 21, 17, 21); break
   }
 }
 

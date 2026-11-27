@@ -1,4 +1,19 @@
-import { DEFAULT_SEED, HEIGHT, STARTING_RIDGE, WIDTH, WALL_HALF, WALL_HEIGHT, clamp, type Cannon } from './rules.ts'
+import { DEFAULT_SEED, HEIGHT, STARTING_RIDGE, WIDTH, WALL_HALF, WALL_HEIGHT, clamp, type Cannon, type Point } from './rules.ts'
+
+// Fraction of the gap between starting ledges, then depth below the line joining them.
+// Two open valleys, one broad knoll, and a pair of low rolling hills.
+const valleys = [
+  [[0.12, 20], [0.22, 29], [0.44, 30], [0.67, 28], [0.82, 27], [0.93, 12]],
+  [[0.05, 10], [0.10, 13], [0.17, 27], [0.24, 32], [0.33, 47], [0.49, 52], [0.64, 48], [0.74, 35], [0.84, 27], [0.94, 10]],
+  [[0.12, 22], [0.25, 42], [0.36, 38], [0.49, 17], [0.57, 12], [0.66, 20], [0.76, 35], [0.85, 32], [0.94, 11]],
+  [[0.10, 26], [0.16, 35], [0.24, 29], [0.32, 12], [0.39, 15], [0.49, 36], [0.57, 39], [0.65, 24], [0.73, 13], [0.80, 17], [0.88, 31], [0.94, 17]],
+] as const
+const valleyIndex = (seed: number) => (seed >>> 0) % valleys.length
+
+export function freshTerrainSeed(previous?: number) {
+  const [roll] = crypto.getRandomValues(new Uint32Array(1))
+  return previous !== undefined && valleyIndex(roll) === valleyIndex(previous) ? (roll + 1) >>> 0 : roll
+}
 
 export function seededRandom(seed: number) {
   let state = seed >>> 0
@@ -14,38 +29,45 @@ export interface WallSite { x: number; top: number; bottom: number }
 export class Terrain {
   cells = new Uint8Array(WIDTH * HEIGHT)
   originalSurface = new Int16Array(WIDTH)
+  readonly starts: [Point, Point]
   revision = 0
 
   constructor(seed: number) {
     const random = seededRandom(seed)
-    // Height offsets from each cannon's ridge, mirrored across the central valley.
-    const profile = [[0, 16], [16, 12], [39, 3], [54, 7], [71, 0], [91, 0], [108, 1], [127, 11], [141, 12], [165, 28], [181, 29], [204, 46], [220, 48], [236, 44], [255, 51], [272, 55], [286, 51], [300, 53]]
-    let ridge = STARTING_RIDGE
-    if (seed !== DEFAULT_SEED) {
-      const shape = seededRandom(seed ^ 0x63d83591)
-      ridge += Math.round(shape() * 32 - 16)
-      const depth = 0.72 + shape() * 0.54
-      const phase = shape() * Math.PI * 2
-      for (const point of profile) {
-        const x = point[0]
-        if (x >= 67 && x <= 108) continue
-        if (x !== 0 && x !== 300) point[0] += Math.round(shape() * 10 - 5)
-        point[1] = point[1] * depth + 9 * Math.sin(x / 28 + phase) + Math.round(shape() * 10 - 5)
-      }
+    const shape = seededRandom(seed ^ 0x63d83591)
+    const ledge = (right: boolean): Point => {
+      const inset = seed === DEFAULT_SEED ? 81 : Math.round(68 + 26 * shape())
+      const y = STARTING_RIDGE + (seed === DEFAULT_SEED ? 0 : Math.round(22 * shape() - 11))
+      return { x: right ? WIDTH - 1 - inset : inset, y }
     }
+    const left = ledge(false)
+    const right = ledge(true)
+    this.starts = [left, right]
+    const leftEdge = left.x + 27
+    const rightEdge = right.x - 27
+    const depth = 0.87 + shape() * 0.25
+    const profile = [[0, left.y + 16], [left.x - 42, left.y + 4], [left.x - 25, left.y + 7],
+      [left.x - 14, left.y], [left.x + 14, left.y], [leftEdge, left.y + 1]]
+    for (const [position, offset] of valleys[valleyIndex(seed)]) {
+      const t = position + (shape() - 0.5) * 0.026
+      const grade = left.y + (right.y - left.y) * t
+      profile.push([Math.round(leftEdge + (rightEdge - leftEdge) * t), grade + offset * depth + shape() * 4 - 2])
+    }
+    profile.push([rightEdge, right.y + 1], [right.x - 14, right.y], [right.x + 14, right.y],
+      [right.x + 25, right.y + 7], [right.x + 42, right.y + 4], [WIDTH - 1, right.y + 16])
     let segment = 0
     let jitter = 0
-    for (let left = 0; left < WIDTH / 2; left++) {
-      while (left > profile[segment + 1][0]) segment++
+    for (let x = 0; x < WIDTH; x++) {
+      while (x > profile[segment + 1][0]) segment++
       const [x0, y0] = profile[segment]
       const [x1, y1] = profile[segment + 1]
-      if (left % 4 === 0) jitter = Math.max(-2, Math.min(2, jitter + Math.round(random() * 3 - 1.5)))
-      let height = clamp(ridge + Math.round(y0 + (y1 - y0) * (left - x0) / (x1 - x0) + jitter), ridge - 6, HEIGHT - 8)
-      if (left >= 67 && left <= 96) height = ridge
-      for (const x of [left, WIDTH - 1 - left]) {
-        this.originalSurface[x] = height
-        for (let y = height; y < HEIGHT; y++) this.cells[y * WIDTH + x] = 1
-      }
+      if (x % 4 === 0) jitter = clamp(jitter + Math.round(random() * 3 - 1.5), -2, 2)
+      const t = (x - x0) / (x1 - x0)
+      const slope = t * t * (3 - 2 * t)
+      const onLedge = Math.abs(x - left.x) <= 14 || Math.abs(x - right.x) <= 14
+      const height = clamp(Math.round(y0 + (y1 - y0) * slope + (onLedge ? 0 : jitter)), 1, HEIGHT - 8)
+      this.originalSurface[x] = height
+      for (let y = height; y < HEIGHT; y++) this.cells[y * WIDTH + x] = 1
     }
   }
 

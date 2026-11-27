@@ -3,6 +3,7 @@ export const HEIGHT = 288
 export const STARTING_RIDGE = 204
 export const STEP = 1 / 120
 export const GRAVITY = 116
+export const MAX_WIND = 3
 export const DEFAULT_SEED = 7153
 export const LAST_ROUND = 12
 export const ANGLE_MIN = 5

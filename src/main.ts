@@ -1,8 +1,9 @@
 import './style.css'
 import { icon, mountArt, wordmark } from './art.ts'
+import { nextBackdrop } from './backdrops.ts'
 import { Duel } from './game/duel.ts'
-import { ACTIONS, STEP, WIDTH, actionOrder, clamp, direction, playerName, type Action } from './game/rules.ts'
-import type { WallSite } from './game/terrain.ts'
+import { ACTIONS, HEIGHT, MAX_WIND, STEP, WIDTH, actionOrder, clamp, direction, playerName, type Action } from './game/rules.ts'
+import { freshTerrainSeed, type WallSite } from './game/terrain.ts'
 import { Renderer } from './renderer.ts'
 import { GameSound } from './sound.ts'
 
@@ -10,6 +11,7 @@ function element<T extends HTMLElement = HTMLElement>(id: string) { return docum
 const art = (name: string, classes = '') => `<canvas data-art="${name}" class="${classes}" aria-hidden="true"></canvas>`
 const coin = art('coin', 'coin-icon')
 const creditText = (n: number) => `${n} credit${n === 1 ? '' : 's'}`
+const windText = (wind: number) => wind === 0 ? 'No wind' : `Wind blowing ${wind < 0 ? 'left' : 'right'}, strength ${Math.abs(wind)} of ${MAX_WIND}`
 const field = element<HTMLCanvasElement>('field')
 const commitButton = element<HTMLButtonElement>('fire')
 const overlayButton = element<HTMLButtonElement>('overlay-action')
@@ -20,13 +22,22 @@ const soundSetting = element<HTMLInputElement>('sound-setting')
 const shakeSetting = element<HTMLInputElement>('shake-setting')
 const dialogs = [...document.querySelectorAll<HTMLDialogElement>('dialog')]
 const sound = new GameSound()
-let game = new Duel()
-let renderer = new Renderer(field, game)
+let game = new Duel(freshTerrainSeed())
+let renderer = prepareArena(game)
 let chosen: Action = 'basic'
 let sites: WallSite[] = []
 let siteIndex = 0
 let needsPaint = true
 let animationTail = 0
+
+function prepareArena(match: Duel) {
+  const scene = nextBackdrop()
+  const backdrop = element<HTMLImageElement>('backdrop')
+  backdrop.style.objectPosition = `${scene.focus}% center`
+  backdrop.src = `${import.meta.env.BASE_URL}assets/${scene.file}`
+  field.setAttribute('aria-label', `${scene.name} battlefield`)
+  return new Renderer(field, match)
+}
 
 function readPreference(name: string, fallback: boolean) {
   try {
@@ -44,7 +55,7 @@ function buildControls() {
     element(`player-${side}`).innerHTML = `
       <div class="avatar">${art(`avatar${side}`)}</div>
       <div class="player-details">
-        <div class="player-line"><h2 class="player-name">Player ${side + 1}</h2><span class="wallet" id="wallet-${side}">${coin}<span>1</span></span><span id="shield-${side}" class="shield-status" hidden>Shielded</span></div>
+        <div class="player-line"><h2 id="player-name-${side}" class="player-name">Player ${side + 1}</h2><span class="wallet" id="wallet-${side}">${coin}<span>1</span></span><span id="shield-${side}" class="shield-status" hidden>Shielded</span></div>
         <div class="hp-line"><div class="hp-track" id="health-${side}" role="meter" aria-label="Player ${side + 1} health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i></div><span class="hp-readout"><span id="hp-${side}">100</span> <small>HP</small></span></div>
       </div>`
   }
@@ -139,9 +150,21 @@ function sync() {
   const action = ACTIONS[chosen]
   const missing = Math.max(0, action.cost - game.current.credits)
   element('game').dataset.side = String(game.active)
+  element('turn-label').textContent = finished ? 'Match complete' : `${p}’s turn`
+  const pointer = element('cannon-turn')
+  pointer.hidden = !isAiming
+  if (isAiming) {
+    pointer.textContent = `P${game.active + 1}`
+    pointer.style.left = `${100 * game.current.x / WIDTH}%`
+    pointer.style.top = `${100 * (game.current.y - 32) / HEIGHT}%`
+  }
   element('round-number').textContent = String(game.round).padStart(2, '0')
+  element('wind-arrow').textContent = game.wind === 0 ? '↔' : game.wind < 0 ? '←' : '→'
+  element('wind-label').textContent = game.wind === 0 ? 'No wind' : `Wind ${Math.abs(game.wind)}/${MAX_WIND}`
+  element('wind').setAttribute('aria-label', windText(game.wind))
+  element('wind').title = windText(game.wind)
   for (const c of game.cannons) {
-    element(`player-${c.id}`).classList.toggle('on-turn', c.id === game.active && !finished)
+    element(`player-${c.id}`).setAttribute('aria-current', String(c.id === game.active && !finished))
     const hp = element(`health-${c.id}`)
     hp.querySelector('i')!.style.width = `${c.hp}%`
     hp.setAttribute('aria-valuenow', String(c.hp))
@@ -164,17 +187,15 @@ function sync() {
   element<HTMLButtonElement>('wall-left').disabled = !isAiming || siteIndex <= 0
   element<HTMLButtonElement>('wall-right').disabled = !isAiming || siteIndex >= sites.length - 1
   updateAim()
-  const turnLabel = isAiming ? `${p}’s turn` : finished ? 'Match complete' : game.phase === 'flight' ? 'Shot in flight' : 'Resolving turn'
   const aimHint = chosen === 'basic' && game.lastReport ? game.lastReport : hints[chosen]
   const hint = isAiming ? aimHint : finished ? game.lastReport : game.phase === 'flight' ? `${p} fired ${action.name.toLowerCase()}.` : 'Letting the battlefield settle.'
-  element('turn-label').textContent = turnLabel
   element('turn-hint').textContent = hint
   const invalidWall = chosen === 'wall' && !sites.length
   commitButton.disabled = !isAiming || missing > 0 || invalidWall
-  const fireLabel = !isAiming ? (finished ? 'Match over' : 'Resolving…') : missing ? `${creditText(missing)} short` : invalidWall ? 'No legal site' : chosen === 'wall' ? 'Build wall' : chosen === 'shield' ? 'Deploy shield' : 'Fire shot'
+  const fireLabel = !isAiming ? (finished ? 'Match over' : 'Resolving…') : missing ? `${creditText(missing)} short` : invalidWall ? 'No legal site' : chosen === 'wall' ? 'Build wall' : chosen === 'shield' ? 'Deploy shield' : 'Fire'
   element('fire-label').textContent = fireLabel
-  commitButton.setAttribute('aria-label', isAiming && !missing && !invalidWall ? `${fireLabel} · ${action.name}` : fireLabel)
-  commitButton.title = missing ? `${action.name} costs ${creditText(action.cost)}. You have ${game.current.credits}.` : action.description
+  commitButton.setAttribute('aria-label', defense && !commitButton.disabled ? `${fireLabel} · ${action.name}` : fireLabel)
+  commitButton.title = missing ? `${action.name} costs ${creditText(action.cost)}. You have ${game.current.credits}.` : `${action.name}. ${action.description}`
   const fireIcon = element<HTMLCanvasElement>('fire-symbol')
   icon(fireIcon.getContext('2d')!, defense ? chosen : 'target')
   field.style.cursor = isAiming && chosen === 'wall' ? 'crosshair' : ''
@@ -196,13 +217,13 @@ function announce(text: string) { element('announcer').textContent = text }
 function reset(next: Duel) {
   const shake = renderer.shakeEnabled
   game = next
-  renderer = new Renderer(field, game)
+  renderer = prepareArena(game)
   renderer.shakeEnabled = shake
   sites = []
   siteIndex = 0
   animationTail = 0
   select('basic', false)
-  announce(`Round 1. ${playerName(game.active)} opens. Both players have 100 HP and 1 credit.`)
+  announce(`Round 1. ${windText(game.wind)}. ${playerName(game.active)} opens. Both players have 100 HP and 1 credit.`)
   commitButton.focus({ preventScroll: true })
 }
 
@@ -293,9 +314,7 @@ function bind() {
   })
   element('confirm-restart').addEventListener('click', () => {
     element<HTMLDialogElement>('restart-dialog').close()
-    const [roll] = crypto.getRandomValues(new Uint32Array(1))
-    const seed = roll === game.seed ? (roll + 1) >>> 0 : roll
-    reset(new Duel(seed, game.opener))
+    reset(game.restart())
   })
   element('expand').addEventListener('click', toggleFullscreen)
   document.addEventListener('fullscreenchange', fullscreenLabel)
@@ -392,7 +411,7 @@ function frame(now: number) {
       if (game.phase === 'aiming' || game.phase === 'finished') { chosen = 'basic'; sites = [] }
       sync()
       if (game.phase === 'aiming') {
-        announce(`${game.lastReport} ${playerName(game.active)}’s turn. Round ${game.round}. ${creditText(game.current.credits)} available.`)
+        announce(`${game.lastReport} ${playerName(game.active)}’s turn. Round ${game.round}. ${windText(game.wind)}. ${creditText(game.current.credits)} available.`)
       } else if (game.phase === 'finished') {
         announce(`${element('overlay-title').textContent} ${element('overlay-copy').textContent} ${overlayButton.textContent}.`)
       }

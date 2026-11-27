@@ -1,5 +1,5 @@
 import { TEAM, drawCannon } from './art.ts'
-import { GRAVITY, HEIGHT, WALL_HALF, WIDTH, launch, type Action, type Side } from './game/rules.ts'
+import { GRAVITY, HEIGHT, WALL_HALF, WIDTH, launch, type Action } from './game/rules.ts'
 import type { Duel, GameEvent } from './game/duel.ts'
 import { seededRandom, type Terrain, type WallSite } from './game/terrain.ts'
 
@@ -119,23 +119,6 @@ class GroundPainting {
   }
 }
 
-function marker(ctx: Ink, x: number, y: number, side: Side, active: boolean) {
-  const team = TEAM[side]
-  x = Math.round(x)
-  y = Math.round(y) - 34
-  ctx.fillStyle = '#332738'
-  ctx.fillRect(x - 7, y - 1, 14, 9)
-  ctx.fillStyle = active ? team.main : '#dbad95'
-  ctx.fillRect(x - 7, y - 1, 14, 1)
-  ctx.fillRect(x - 1, y + 8, 3, 1)
-  ctx.fillRect(x, y + 9, 1, 1)
-  const glyphs = side === 0 ? ['110010','101110','110010','100010','100111'] : ['110111','101001','110111','100100','100111']
-  ctx.fillStyle = active ? team.light : '#ffe0bf'
-  glyphs.forEach((row, j) => [...row].forEach((v, i) => {
-    if (v === '1') ctx.fillRect(x - 4 + i + (i > 2 ? 1 : 0), y + 1 + j, 1, 1)
-  }))
-}
-
 export class Renderer {
   private canvas: HTMLCanvasElement
   private ctx: Ink
@@ -227,7 +210,6 @@ export class Renderer {
         ctx.stroke()
       }
       drawCannon(ctx, c.x, c.y, c.id, c.angle, this.recoil[c.id])
-      if (!game.outcome && c.hp > 0) marker(ctx, c.x, c.y, c.id, c.id === game.active)
     }
     for (const t of this.trail) {
       ctx.globalAlpha = t.life * 1.8
@@ -273,7 +255,7 @@ export class Renderer {
     const p = launch(game.current)
     for (let i = 1; i <= 7; i++) {
       const time = i * 0.038
-      const x = Math.round(p.x + p.vx * time)
+      const x = Math.round(p.x + p.vx * time + game.windAcceleration * time * time / 2)
       const y = Math.round(p.y + p.vy * time + GRAVITY * time * time / 2)
       if (game.terrain.solid(x, y)) break
       const size = i < 5 ? 2 : 1
