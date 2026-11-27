@@ -13,6 +13,7 @@ const coin = art('coin', 'coin-icon')
 const creditText = (n: number) => `${n} credit${n === 1 ? '' : 's'}`
 const windText = (wind: number) => wind === 0 ? 'No wind' : `Wind blowing ${wind < 0 ? 'left' : 'right'}, strength ${Math.abs(wind)} of ${MAX_WIND}`
 const field = element<HTMLCanvasElement>('field')
+const turnNotice = element('turn-notice')
 const commitButton = element<HTMLButtonElement>('fire')
 const overlayButton = element<HTMLButtonElement>('overlay-action')
 const angleInput = element<HTMLInputElement>('angle')
@@ -214,6 +215,13 @@ function sync() {
 
 function announce(text: string) { element('announcer').textContent = text }
 
+function showTurnNotice() {
+  const label = document.createElement('span')
+  label.textContent = `${playerName(game.active)}’s turn`
+  label.addEventListener('animationend', () => label.remove(), { once: true })
+  turnNotice.replaceChildren(label)
+}
+
 function reset(next: Duel) {
   const shake = renderer.shakeEnabled
   game = next
@@ -223,6 +231,7 @@ function reset(next: Duel) {
   siteIndex = 0
   animationTail = 0
   select('basic', false)
+  showTurnNotice()
   announce(`Round 1. ${windText(game.wind)}. ${playerName(game.active)} opens. Both players have 100 HP and 1 credit.`)
   commitButton.focus({ preventScroll: true })
 }
@@ -231,6 +240,7 @@ function act() {
   if (game.phase !== 'aiming') return
   sound.unlock()
   if (game.commit(chosen, sites[siteIndex]?.x)) {
+    turnNotice.replaceChildren()
     sync()
     announce(`${playerName(game.active)} used ${ACTIONS[chosen].name}.`)
   }
@@ -326,7 +336,6 @@ function fullscreenLabel() {
   const button = element<HTMLButtonElement>('expand')
   button.setAttribute('aria-label', expanded ? 'Exit full screen' : 'Enter full screen')
   button.setAttribute('aria-pressed', String(expanded))
-  button.querySelector('span')!.textContent = expanded ? 'Exit full screen' : 'Full screen'
   button.title = `${button.getAttribute('aria-label')} (F)`
 }
 
@@ -379,6 +388,7 @@ renderer.shakeEnabled = readPreference('shake', !matchMedia('(prefers-reduced-mo
 refreshPreferences()
 bind()
 sync()
+showTurnNotice()
 renderer.draw(chosen, null, sites)
 
 let last = performance.now()
@@ -411,6 +421,7 @@ function frame(now: number) {
       if (game.phase === 'aiming' || game.phase === 'finished') { chosen = 'basic'; sites = [] }
       sync()
       if (game.phase === 'aiming') {
+        showTurnNotice()
         announce(`${game.lastReport} ${playerName(game.active)}’s turn. Round ${game.round}. ${windText(game.wind)}. ${creditText(game.current.credits)} available.`)
       } else if (game.phase === 'finished') {
         announce(`${element('overlay-title').textContent} ${element('overlay-copy').textContent} ${overlayButton.textContent}.`)

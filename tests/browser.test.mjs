@@ -77,6 +77,35 @@ async function nextPlayer(page, side) {
   assert.ok(await page.locator('#stage-overlay').isHidden())
 }
 
+test('the handoff notice is centered, leaves the field interactive, and fades on its own', async t => {
+  const page = await openGame(t, { viewport: { width: 390, height: 844 }, reducedMotion: 'no-preference' })
+  const notice = page.locator('#turn-notice > span')
+  await button(page, 'Fire').click()
+  await notice.getByText('Player 2’s turn', { exact: true }).waitFor()
+  const placement = await notice.evaluate(label => {
+    const box = label.getBoundingClientRect()
+    const field = document.getElementById('field').getBoundingClientRect()
+    const x = box.left + box.width / 2
+    const y = box.top + box.height / 2
+    return {
+      centered: Math.abs(x - (field.left + field.width / 2)) <= 1 && Math.abs(y - (field.top + field.height / 2)) <= 1,
+      hitTarget: document.elementFromPoint(x, y)?.id,
+    }
+  })
+  assert.deepEqual(placement, { centered: true, hitTarget: 'field' })
+  assert.ok(await button(page, 'Fire').isEnabled())
+  await page.keyboard.press('ArrowUp')
+  assert.equal(await page.locator('#angle').inputValue(), '46')
+  await page.waitForFunction(() => {
+    const label = document.querySelector('#turn-notice > span')
+    const opacity = label && Number(getComputedStyle(label).opacity)
+    return opacity > 0 && opacity < 1
+  }, undefined, { timeout: 3000 })
+  await notice.waitFor({ state: 'detached', timeout: 3000 })
+  await page.keyboard.press('1')
+  assert.equal(await notice.count(), 0)
+})
+
 test('desktop players adjust to the wind, complete a knockout, and rematch on new terrain', async t => {
   const page = await openGame(t, { viewport: { width: 1280, height: 800 } }, 42)
   await nextPlayer(page, 1)
@@ -117,11 +146,13 @@ test('desktop players adjust to the wind, complete a knockout, and rematch on ne
     assert.equal(await page.locator('#power').inputValue(), String(power))
   }
   await page.getByRole('heading', { name: 'Player 1 wins!' }).waitFor()
+  assert.equal(await page.locator('#turn-notice > span').count(), 0)
   assert.equal(await page.locator('.scoreboard [aria-current="true"]').count(), 0)
   assert.equal(await page.locator('#turn-label').textContent(), 'Match complete')
   assert.ok(await page.locator('#cannon-turn').isHidden())
   assert.equal(await loadedBackdrop(page), initialBackdrop)
   await button(page, 'Play rematch').click()
+  assert.equal(await page.locator('#turn-notice').textContent(), 'Player 2’s turn')
   assert.notEqual(await loadedBackdrop(page), initialBackdrop)
   await nextPlayer(page, 2)
   assert.equal(await page.locator('#round-number').textContent(), '01')
@@ -216,14 +247,18 @@ test('the arena, both sliders and Fire fit desktop, split-window and phone viewp
 test('full screen toggles and Restart Match regenerates a fresh landscape', async t => {
   const page = await openGame(t, { viewport: { width: 1000, height: 700 } })
   assert.equal(await page.locator('#arena #expand').count(), 0)
-  await page.getByRole('navigation', { name: 'Game options' }).getByRole('button', { name: 'Enter full screen', exact: true }).click()
-  await button(page, 'Exit full screen').waitFor()
+  const enter = page.getByRole('navigation', { name: 'Game options' }).getByRole('button', { name: 'Enter full screen', exact: true })
+  assert.equal(await enter.innerText(), '')
+  assert.ok(await enter.locator('canvas').isVisible())
+  await enter.click()
+  assert.equal(await button(page, 'Exit full screen').innerText(), '')
   assert.ok(await page.evaluate(() => !!document.fullscreenElement || document.querySelector('main').classList.contains('expanded')))
   await page.keyboard.press('f')
   await button(page, 'Enter full screen').waitFor()
   const before = await groundOutline(page)
   await button(page, 'Restart match').click()
   await page.getByRole('dialog').getByRole('button', { name: 'Restart match', exact: true }).click()
+  assert.equal(await page.locator('#turn-notice').textContent(), 'Player 1’s turn')
   await nextPlayer(page, 1)
   assert.notDeepEqual(await groundOutline(page), before)
   assert.equal(await page.locator('#round-number').textContent(), '01')

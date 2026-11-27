@@ -16,7 +16,7 @@
           <h1><span class="sr-only">Crater Duel</span><canvas id="wordmark" class="pixel-art" aria-hidden="true"></canvas></h1>
         </div>
         <nav class="utilities" aria-label="Game options">
-          <button id="expand" class="fullscreen-button" type="button" aria-label="Enter full screen" title="Enter full screen (F)"><canvas data-art="expand" aria-hidden="true"></canvas><span>Full screen</span></button>
+          <button id="expand" class="icon-button" type="button" aria-label="Enter full screen" aria-pressed="false" title="Enter full screen (F)"><canvas data-art="expand" aria-hidden="true"></canvas></button>
           <button id="sound" type="button" class="icon-button" aria-label="Turn sound on" title="Turn sound on"><canvas data-art="mute" aria-hidden="true"></canvas></button>
           <button id="settings" type="button" class="icon-button" aria-label="Settings" title="Settings"><canvas data-art="settings" aria-hidden="true"></canvas></button>
           <button id="help" type="button" class="help-button"><canvas data-art="book" aria-hidden="true"></canvas><span>How to play</span></button>
@@ -36,6 +36,7 @@
           <img id="backdrop" alt="" />
           <canvas id="field" aria-label="Battlefield" aria-description="Player 1 starts on the left hill and Player 2 on the right. Use the controls below to take your turn."></canvas>
           <span id="cannon-turn" class="cannon-turn" aria-hidden="true" hidden></span>
+          <div id="turn-notice" aria-hidden="true"></div>
           <div id="stage-overlay" class="stage-overlay" hidden>
             <div class="turn-card">
               <span id="overlay-label" class="eyebrow"></span>

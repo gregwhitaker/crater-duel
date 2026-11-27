@@ -49,7 +49,7 @@ button, input { -webkit-user-select: none; user-select: none; }
 .utilities button:hover, .dial-input button:hover:enabled, .secondary-button:hover { background-color: #37303d; border-color: #655568; }
 .utilities canvas { width: 18px; height: 18px; color: #d4c9d4; }
 .icon-button { width: 36px; height: 36px; }
-.help-button, .fullscreen-button { height: 36px; padding: 0 12px; gap: 8px; font-size: .9rem; font-weight: 600; }
+.help-button { height: 36px; padding: 0 12px; gap: 8px; font-size: .9rem; font-weight: 600; }
 .battle-console, .control-deck { border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 4px 0 #100e16, inset 0 1px 0 #ffffff05; background: var(--panel); }
 .battle-console { overflow: hidden; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 .scoreboard { --pad-x: 21px; --pad-y: 14px; min-height: 80px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; background: #25222c; }
@@ -94,6 +94,14 @@ button, input { -webkit-user-select: none; user-select: none; }
 .cannon-turn { position: absolute; transform: translate(-50%, calc(-100% - 7px)); pointer-events: none; padding: 4px 7px; border: 1px solid #241f29; border-radius: 3px; background: var(--active); color: #1b2427; font: 700 .78rem/1 var(--mono); }
 .cannon-turn::before, .cannon-turn::after { content: ''; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); border: 7px solid transparent; border-bottom: 0; border-top-color: #241f29; }
 .cannon-turn::after { border-width: 5px 5px 0; border-top-color: var(--active); }
+#turn-notice { position: absolute; z-index: 1; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; user-select: none; }
+#turn-notice > span {
+  display: block; padding: .38em .78em; border: 1px solid #635668; border-block-start: 3px solid var(--active);
+  border-radius: 5px; background: #211d29f2; color: var(--active); box-shadow: 0 3px 0 #17131dad;
+  font: 800 clamp(1.3rem, 2.5vw, 2rem)/1.1 Barlow, sans-serif; white-space: nowrap;
+  animation: fade-turn-notice 450ms ease-in 1s both;
+}
+@keyframes fade-turn-notice { from { opacity: 1; } to { opacity: 0; } }
 .turn-strip { min-height: 44px; padding: 8px 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #211e27; }
 .eyebrow { display: inline-flex; align-items: center; gap: 8px; font: 700 .7rem/1.2 var(--mono); letter-spacing: .07em; text-transform: uppercase; }
 #turn-hint { color: #bcb0be; font-size: .875rem; }
@@ -232,8 +240,8 @@ dialog h3 { margin: 19px 0 6px; font: 700 .78rem var(--mono); letter-spacing: .0
   .brand-bomb { width: 32px; height: 32px; }
   #wordmark { width: clamp(134px, 36vw, 205px); margin-top: 3px; }
   .utilities { gap: 5px; }
-  .icon-button, .help-button, .fullscreen-button { width: 35px; height: 35px; padding: 0; }
-  .help-button span, .fullscreen-button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .icon-button, .help-button { width: 35px; height: 35px; padding: 0; }
+  .help-button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .scoreboard { min-height: 62px; --pad-y: 9px; --pad-x: 7px; gap: 3px; }
   .avatar { width: 29px; height: 33px; border-radius: 3px; }
   .avatar canvas { width: 31px; height: 31px; }
@@ -305,6 +313,7 @@ dialog h3 { margin: 19px 0 6px; font: 700 .78rem var(--mono); letter-spacing: .0
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
+  #turn-notice > span { animation-duration: 1ms; }
 }
 @media (max-height: 680px) {
   .cabinet { padding-top: 6px; padding-bottom: 3px; }
